@@ -1,28 +1,56 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chassis } from './components/Chassis';
-import { EInkScreen } from './components/EInkScreen';
+import { EInkScreen, ThemeSubTab } from './components/EInkScreen';
 import { HardwareKeyAction } from './components/MiniKeyboard';
 import { STARTER_BOOKS } from './data/starterBooks';
 import { audioEngine } from './services/AudioEngine';
 import { importEpubFile } from './services/EpubImporter';
-import { fetchGutenbergBook, searchGutenbergCatalog } from './services/GutenbergService';
+import {
+  ALPHABET_FILTERS,
+  AlphabetFilter,
+  browseGutenbergCatalog,
+  fetchGutenbergBook,
+  getInstantCuratedCatalog,
+  GUTENBERG_COLLECTIONS,
+} from './services/GutenbergService';
 import { findPageForRatio, paginateBook } from './services/PaginationEngine';
 import { formatBytes, storageService } from './services/StorageService';
-import { applyThemesToDocument } from './services/ThemeEngine';
 import {
+  applyThemesToDocument,
+  CHASSIS_THEMES,
+  SCREEN_THEMES,
+  THEME_PRESETS,
+} from './services/ThemeEngine';
+import {
+  AudioLevel,
   Book,
   BookmarkItem,
   FolioSettings,
   GutendexBook,
   LibTab,
+  MusicPreset,
   PageContent,
   ScreenMode,
   StoredBookMeta,
   SysTab,
 } from './types/folio';
 
-const LIB_TABS: LibTab[] = ['on-device', 'starter', 'catalog', 'bookmarks', 'import'];
+const LIB_TABS: LibTab[] = ['catalog', 'on-device', 'starter', 'bookmarks', 'import'];
 const SYS_TABS: SysTab[] = ['display', 'themes', 'audio', 'hardware'];
+const THEME_SUB_TABS: ThemeSubTab[] = ['presets', 'chassis', 'screen'];
+
+const MARGIN_LEVELS: FolioSettings['marginLevel'][] = ['tight', 'normal', 'wide'];
+const CONTRAST_LEVELS: FolioSettings['contrast'][] = ['soft', 'normal', 'crisp'];
+const SPREAD_MODES: FolioSettings['spreadMode'][] = ['auto', 'single', 'dual'];
+const HUM_LEVELS: AudioLevel[] = ['off', 'low', 'med', 'high'];
+const MUSIC_PRESETS: MusicPreset[] = ['lofi-pad', 'tape-rain', 'warm-drone'];
+const MUSIC_VOLUMES: Exclude<AudioLevel, 'off'>[] = ['low', 'med', 'high'];
+
+function cycleItem<T>(list: readonly T[], current: T, delta: number): T {
+  const idx = list.indexOf(current);
+  const safe = idx === -1 ? 0 : idx;
+  return list[(safe + delta + list.length) % list.length];
+}
 
 function getIsLandscapeFolio(): boolean {
   if (typeof window === 'undefined') return false;
@@ -35,8 +63,17 @@ export const App: React.FC = () => {
   const [screenMode, setScreenMode] = useState<ScreenMode>('read');
   const [libTab, setLibTab] = useState<LibTab>('catalog');
   const [sysTab, setSysTab] = useState<SysTab>('themes');
+  const [themeSubTab, setThemeSubTab] = useState<ThemeSubTab>('presets');
   const [isSleeping, setIsSleeping] = useState(false);
   const [flashNonce, setFlashNonce] = useState(0);
+
+  // Hardware menu cursors (100% non-touch LCD control)
+  const [libCursor, setLibCursor] = useState(2); // starts on first book in Gutenberg catalog
+  const [sysCursor, setSysCursor] = useState(0);
+  const [dossierAction, setDossierAction] = useState<'download' | 'stream'>('download');
+
+  // Hidden EPUB file input triggered by hardware [A] / [RET] inside LIB > EPUB
+  const epubInputRef = useRef<HTMLInputElement>(null);
 
   // Active Book & Pagination
   const [activeBook, setActiveBook] = useState<Book>(STARTER_BOOKS[0]);
@@ -47,7 +84,7 @@ export const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(0);
   const readingRatioRef = useRef<number>(0);
 
-  // Go-to-page quick overlay inside e-ink screen
+  // Go-to-page quick overlay
   const [goToPageOpen, setGoToPageOpen] = useState(false);
   const [goToPageInput, setGoToPageInput] = useState('');
 
@@ -55,8 +92,10 @@ export const App: React.FC = () => {
   const [deviceBooks, setDeviceBooks] = useState<StoredBookMeta[]>([]);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => storageService.loadBookmarks());
 
-  // Gutenberg Catalog state
+  // Gutenberg Catalog state (Collections + A–Z Letter Browse + Live Search)
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [collectionIndex, setCollectionIndex] = useState(0);
+  const [letterIndex, setLetterIndex] = useState(0);
   const [catalogResults, setCatalogResults] = useState<GutendexBook[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -64,11 +103,13 @@ export const App: React.FC = () => {
   const [catalogHasNext, setCatalogHasNext] = useState(false);
   const [catalogHasPrev, setCatalogHasPrev] = useState(false);
   const [selectedCatalogBook, setSelectedCatalogBook] = useState<GutendexBook | null>(null);
-  const [selectedListIndex, setSelectedListIndex] = useState(0);
   const catalogLoadedOnceRef = useRef(false);
   const searchAbortRef = useRef<AbortController | null>(null);
 
-  // Active download / stream / EPUB transfer progress
+  const activeCollection = GUTENBERG_COLLECTIONS[collectionIndex] ?? GUTENBERG_COLLECTIONS[0];
+  const activeLetter: AlphabetFilter = ALPHABET_FILTERS[letterIndex] ?? 'ALL';
+
+  // Active transfer progress
   const [transferState, setTransferState] = useState<{
     active: boolean;
     label: string;
@@ -92,7 +133,7 @@ export const App: React.FC = () => {
     audioEngine.playEInkRefresh();
   }, []);
 
-  // Unlock Web Audio cleanly on first user gesture and play subtle hardware startup sequence
+  // Unlock Web Audio cleanly on first user gesture and play hardware startup sequence
   useEffect(() => {
     const handleFirstGesture = () => {
       if (!audioEngine.isUnlocked()) {
@@ -126,7 +167,7 @@ export const App: React.FC = () => {
     });
   }, [settings, isSleeping]);
 
-  // Responsive viewport listener for iPad / Desktop Landscape Two-Page Folio Mode
+  // Responsive viewport listener
   useEffect(() => {
     const onResize = () => setIsLandscapeFolio(getIsLandscapeFolio());
     window.addEventListener('resize', onResize);
@@ -178,7 +219,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Measure reading surface callback
   const handleMeasureReadingArea = useCallback((width: number, height: number) => {
     setReadingArea((prev) => {
       if (Math.abs(prev.width - width) < 3 && Math.abs(prev.height - height) < 3) {
@@ -188,7 +228,7 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Dynamic Client-Side Pagination matched to exact e-ink dimensions
+  // Dynamic Client-Side Pagination
   const { pages, totalChars } = useMemo(() => {
     return paginateBook(activeBook, {
       columnWidth: readingArea.width,
@@ -199,14 +239,13 @@ export const App: React.FC = () => {
     });
   }, [activeBook, readingArea.width, readingArea.height, settings.fontSize, settings.lineHeight]);
 
-  // Reflow-safe position restoration when pagination changes
+  // Reflow-safe position restoration
   useEffect(() => {
     const mapped = findPageForRatio(pages, totalChars, readingRatioRef.current);
     const aligned = isDualSpread ? mapped - (mapped % 2) : mapped;
     setCurrentPage(Math.max(0, Math.min(pages.length - 1, aligned)));
   }, [pages, totalChars, isDualSpread]);
 
-  // Persist reading progress whenever page changes
   const commitPage = useCallback(
     (nextIdx: number, withFlash = true) => {
       const maxIdx = Math.max(0, pages.length - 1);
@@ -229,48 +268,58 @@ export const App: React.FC = () => {
     [pages, totalChars, activeBook.id, isDualSpread, triggerEInkFlash]
   );
 
-  // Gutenberg Catalog fetching
-  const runCatalogFetch = useCallback(async (query: string, page: number) => {
-    searchAbortRef.current?.abort();
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
+  // Gutenberg Catalog fetching (instant curated shelf + live Gutendex merge)
+  const runCatalogFetch = useCallback(
+    async (query: string, collectionId: string, letter: AlphabetFilter, page: number) => {
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
 
-    setCatalogLoading(true);
-    setCatalogError(null);
-    setSelectedCatalogBook(null);
-    setSelectedListIndex(0);
+      // Populate instant curated Project Gutenberg volumes immediately on page 1 (0ms latency)
+      if (page === 1) {
+        const instant = getInstantCuratedCatalog({ query, collectionId, letter });
+        setCatalogResults(instant);
+      }
 
-    try {
-      const res = await searchGutenbergCatalog(query, page, controller.signal);
-      setCatalogResults(res.results);
-      setCatalogHasNext(Boolean(res.next));
-      setCatalogHasPrev(Boolean(res.previous));
-      setCatalogPage(page);
-      catalogLoadedOnceRef.current = true;
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') return;
-      setCatalogError(err instanceof Error ? err.message : 'Unable to reach Gutendex catalog.');
-    } finally {
-      setCatalogLoading(false);
-    }
-  }, []);
+      setCatalogLoading(true);
+      setCatalogError(null);
+      setSelectedCatalogBook(null);
 
-  // Load initial popular Gutenberg catalog when entering LIB > CATALOG
-  useEffect(() => {
-    if (screenMode === 'lib' && libTab === 'catalog' && !catalogLoadedOnceRef.current) {
-      runCatalogFetch('', 1);
-    }
-  }, [screenMode, libTab, runCatalogFetch]);
+      try {
+        const res = await browseGutenbergCatalog({
+          query,
+          collectionId,
+          letter,
+          page,
+          signal: controller.signal,
+        });
+        if (searchAbortRef.current !== controller) return;
+        setCatalogResults(res.results);
+        setCatalogHasNext(Boolean(res.next));
+        setCatalogHasPrev(Boolean(res.previous));
+        setCatalogPage(page);
+        catalogLoadedOnceRef.current = true;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || searchAbortRef.current !== controller) return;
+        setCatalogError(err instanceof Error ? err.message : 'Unable to reach Gutenberg catalog.');
+      } finally {
+        if (searchAbortRef.current === controller) {
+          setCatalogLoading(false);
+        }
+      }
+    },
+    []
+  );
 
-  // Debounced live search when typing catalogQuery
+  // Fetch catalog automatically when LIB > CATALOG is active or filters change
   useEffect(() => {
     if (screenMode !== 'lib' || libTab !== 'catalog') return;
-    if (!catalogLoadedOnceRef.current && !catalogQuery) return;
+    const delay = catalogLoadedOnceRef.current ? 300 : 0;
     const t = window.setTimeout(() => {
-      runCatalogFetch(catalogQuery, 1);
-    }, 420);
+      runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, 1);
+    }, delay);
     return () => clearTimeout(t);
-  }, [catalogQuery, screenMode, libTab, runCatalogFetch]);
+  }, [screenMode, libTab, catalogQuery, activeCollection.id, activeLetter, runCatalogFetch]);
 
   // Open a book cleanly
   const openBook = useCallback(
@@ -287,13 +336,13 @@ export const App: React.FC = () => {
     [triggerEInkFlash]
   );
 
-  // Stream vs Download Gutenberg book
+  // Stream or Download Gutenberg book
   const handleFetchCatalogBook = useCallback(
     async (gBook: GutendexBook, mode: 'stream' | 'download') => {
-      audioEngine.playModeClick();
+      if (transferState?.active) return;
       setTransferState({
         active: true,
-        label: mode === 'download' ? 'DOWNLOADING TO DEVICE' : 'STREAMING INTO MEMORY',
+        label: mode === 'download' ? 'DOWNLOADING TO DEVICE' : 'STREAMING INTO RAM',
         percent: 4,
         detail: gBook.title,
       });
@@ -302,7 +351,7 @@ export const App: React.FC = () => {
         const fetched = await fetchGutenbergBook(gBook, mode, (pct, bytes) => {
           setTransferState({
             active: true,
-            label: mode === 'download' ? 'DOWNLOADING TO DEVICE' : 'STREAMING INTO MEMORY',
+            label: mode === 'download' ? 'DOWNLOADING TO DEVICE' : 'STREAMING INTO RAM',
             percent: pct,
             detail: `${gBook.title} · ${formatBytes(bytes)}`,
           });
@@ -323,7 +372,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [openBook]
+    [openBook, transferState?.active]
   );
 
   // Import local EPUB
@@ -361,7 +410,6 @@ export const App: React.FC = () => {
 
   const handleOpenDeviceBook = useCallback(
     async (id: string) => {
-      audioEngine.playModeClick();
       const loaded = await storageService.getBookFromDevice(id);
       if (loaded) openBook(loaded);
     },
@@ -369,13 +417,13 @@ export const App: React.FC = () => {
   );
 
   const handleDeleteDeviceBook = useCallback(async (id: string) => {
-    audioEngine.playModeClick();
     await storageService.deleteDeviceBook(id);
     const list = await storageService.listDeviceBooks();
     setDeviceBooks(list);
+    setLibCursor((c) => Math.max(0, Math.min(c, Math.max(0, list.length - 1))));
   }, []);
 
-  // Bookmark check & toggle (amber MARK button)
+  // Bookmark state
   const isCurrentBookmarked = useMemo(() => {
     return bookmarks.some(
       (b) =>
@@ -384,47 +432,8 @@ export const App: React.FC = () => {
     );
   }, [bookmarks, activeBook.id, currentPage, isDualSpread]);
 
-  const handleToggleMark = useCallback(() => {
-    audioEngine.unlock(false);
-    if (isSleeping) return;
-
-    const existing = bookmarks.find(
-      (b) =>
-        b.bookId === activeBook.id &&
-        (b.pageIndex === currentPage || (isDualSpread && b.pageIndex === currentPage + 1))
-    );
-
-    if (existing) {
-      const next = bookmarks.filter((b) => b.id !== existing.id);
-      setBookmarks(next);
-      storageService.saveBookmarks(next);
-      audioEngine.playMarkSnick(false);
-    } else {
-      const pg: PageContent | undefined = pages[currentPage];
-      const excerpt =
-        pg?.blocks
-          .find((bl) => bl.type === 'paragraph')
-          ?.text.slice(0, 110) ?? activeBook.title;
-      const item: BookmarkItem = {
-        id: `${activeBook.id}-${currentPage}-${Date.now().toString(36)}`,
-        bookId: activeBook.id,
-        bookTitle: activeBook.title,
-        pageIndex: currentPage,
-        ratio: pg ? pg.startOffset / Math.max(1, totalChars) : 0,
-        chapterTitle: pg?.chapterTitle ?? activeBook.title,
-        excerpt,
-        createdAt: Date.now(),
-      };
-      const next = [item, ...bookmarks];
-      setBookmarks(next);
-      storageService.saveBookmarks(next);
-      audioEngine.playMarkSnick(true);
-    }
-  }, [isSleeping, bookmarks, activeBook, currentPage, isDualSpread, pages, totalChars]);
-
   const handleJumpToBookmark = useCallback(
     async (bm: BookmarkItem) => {
-      audioEngine.playModeClick();
       if (bm.bookId === activeBook.id) {
         readingRatioRef.current = bm.ratio;
         setScreenMode('read');
@@ -446,79 +455,561 @@ export const App: React.FC = () => {
 
   const handleDeleteBookmark = useCallback(
     (id: string) => {
-      audioEngine.playKeyTap('action');
       const next = bookmarks.filter((b) => b.id !== id);
       setBookmarks(next);
       storageService.saveBookmarks(next);
+      setLibCursor((c) => Math.max(0, Math.min(c, Math.max(0, next.length - 1))));
     },
     [bookmarks]
   );
 
-  // Page navigation helpers
-  const stepReadingPages = useCallback(
-    (delta: number, flash = true) => {
-      if (isSleeping) return;
-      if (screenMode === 'read') {
-        commitPage(currentPage + delta, flash);
-      } else if (screenMode === 'lib' && libTab === 'catalog' && !selectedCatalogBook) {
-        if (delta > 0 && catalogHasNext) runCatalogFetch(catalogQuery, catalogPage + 1);
-        if (delta < 0 && catalogHasPrev) runCatalogFetch(catalogQuery, catalogPage - 1);
-      } else if (screenMode === 'sys') {
-        const idx = SYS_TABS.indexOf(sysTab);
-        const nextIdx = (idx + (delta > 0 ? 1 : -1) + SYS_TABS.length) % SYS_TABS.length;
-        setSysTab(SYS_TABS[nextIdx]);
+  // Contextual MARK hardware button
+  const handleToggleMark = useCallback(() => {
+    audioEngine.unlock(false);
+    if (isSleeping) {
+      setIsSleeping(false);
+      audioEngine.playStartup();
+      triggerEInkFlash();
+      return;
+    }
+
+    // In LIB mode, MARK performs fast contextual action (Download in Gutenberg, Delete in Device/Marks)
+    if (screenMode === 'lib') {
+      if (libTab === 'catalog') {
+        if (selectedCatalogBook) {
+          audioEngine.playMarkSnick(true);
+          handleFetchCatalogBook(selectedCatalogBook, 'download');
+          return;
+        }
+        const bookIdx = libCursor - 2;
+        if (bookIdx >= 0 && catalogResults[bookIdx]) {
+          audioEngine.playMarkSnick(true);
+          handleFetchCatalogBook(catalogResults[bookIdx], 'download');
+          return;
+        }
+      } else if (libTab === 'on-device' && deviceBooks[libCursor]) {
+        audioEngine.playMarkSnick(false);
+        handleDeleteDeviceBook(deviceBooks[libCursor].id);
+        return;
+      } else if (libTab === 'bookmarks' && bookmarks[libCursor]) {
+        audioEngine.playMarkSnick(false);
+        handleDeleteBookmark(bookmarks[libCursor].id);
+        return;
+      }
+      return;
+    }
+
+    if (screenMode !== 'read') return;
+
+    const existing = bookmarks.find(
+      (b) =>
+        b.bookId === activeBook.id &&
+        (b.pageIndex === currentPage || (isDualSpread && b.pageIndex === currentPage + 1))
+    );
+
+    if (existing) {
+      const next = bookmarks.filter((b) => b.id !== existing.id);
+      setBookmarks(next);
+      storageService.saveBookmarks(next);
+      audioEngine.playMarkSnick(false);
+    } else {
+      const pg: PageContent | undefined = pages[currentPage];
+      const excerpt =
+        pg?.blocks.find((bl) => bl.type === 'paragraph')?.text.slice(0, 110) ?? activeBook.title;
+      const item: BookmarkItem = {
+        id: `${activeBook.id}-${currentPage}-${Date.now().toString(36)}`,
+        bookId: activeBook.id,
+        bookTitle: activeBook.title,
+        pageIndex: currentPage,
+        ratio: pg ? pg.startOffset / Math.max(1, totalChars) : 0,
+        chapterTitle: pg?.chapterTitle ?? activeBook.title,
+        excerpt,
+        createdAt: Date.now(),
+      };
+      const next = [item, ...bookmarks];
+      setBookmarks(next);
+      storageService.saveBookmarks(next);
+      audioEngine.playMarkSnick(true);
+    }
+  }, [
+    isSleeping,
+    triggerEInkFlash,
+    screenMode,
+    libTab,
+    selectedCatalogBook,
+    libCursor,
+    catalogResults,
+    handleFetchCatalogBook,
+    deviceBooks,
+    handleDeleteDeviceBook,
+    bookmarks,
+    handleDeleteBookmark,
+    activeBook,
+    currentPage,
+    isDualSpread,
+    pages,
+    totalChars,
+  ]);
+
+  const handleUpdateSettings = useCallback(
+    (partial: Partial<FolioSettings>) => {
+      setSettings((prev) => ({ ...prev, ...partial }));
+      if (partial.screenTheme || partial.fontSize || partial.lineHeight || partial.marginLevel) {
         triggerEInkFlash();
+      }
+    },
+    [triggerEInkFlash]
+  );
+
+  // iOS DeviceOrientation permission request triggered from hardware [A] / [RET]
+  const handleRequestMotionPermission = useCallback(async () => {
+    const doe = window.DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<string>;
+    };
+    if (typeof doe?.requestPermission === 'function') {
+      try {
+        const res = await doe.requestPermission();
+        setMotionStatus(res === 'granted' ? 'GRANTED · ACTIVE' : `DENIED (${res.toUpperCase()})`);
+      } catch {
+        setMotionStatus('REQUEST BLOCKED');
+      }
+    } else {
+      setMotionStatus('ACTIVE (AUTO / MOUSE)');
+    }
+  }, []);
+
+  // Compute max cursor index for current LIB or SYS view
+  const getLibMaxIndex = useCallback((): number => {
+    if (libTab === 'catalog') {
+      const hasPager = catalogHasPrev || catalogHasNext ? 1 : 0;
+      return Math.max(1, 1 + catalogResults.length + hasPager);
+    }
+    if (libTab === 'on-device') return Math.max(0, deviceBooks.length - 1);
+    if (libTab === 'starter') return Math.max(0, STARTER_BOOKS.length - 1);
+    if (libTab === 'bookmarks') return Math.max(0, bookmarks.length - 1);
+    return 0;
+  }, [libTab, catalogHasPrev, catalogHasNext, catalogResults.length, deviceBooks.length, bookmarks.length]);
+
+  const getSysMaxIndex = useCallback((): number => {
+    if (sysTab === 'display') return 5;
+    if (sysTab === 'themes') {
+      if (themeSubTab === 'presets') return THEME_PRESETS.length - 1;
+      if (themeSubTab === 'chassis') return CHASSIS_THEMES.length - 1;
+      return SCREEN_THEMES.length - 1;
+    }
+    if (sysTab === 'audio') return 6;
+    return 1; // hardware
+  }, [sysTab, themeSubTab]);
+
+  // Adjust currently selected SYS setting left/right (-1 / +1)
+  const adjustSysRow = useCallback(
+    (delta: number) => {
+      if (sysTab === 'display') {
+        if (sysCursor === 0) {
+          handleUpdateSettings({
+            fontSize: Math.max(13, Math.min(24, settings.fontSize + delta)),
+          });
+        } else if (sysCursor === 1) {
+          handleUpdateSettings({
+            lineHeight: Number(
+              Math.max(1.3, Math.min(1.9, settings.lineHeight + delta * 0.08)).toFixed(2)
+            ),
+          });
+        } else if (sysCursor === 2) {
+          handleUpdateSettings({ marginLevel: cycleItem(MARGIN_LEVELS, settings.marginLevel, delta) });
+        } else if (sysCursor === 3) {
+          handleUpdateSettings({ contrast: cycleItem(CONTRAST_LEVELS, settings.contrast, delta) });
+        } else if (sysCursor === 4) {
+          handleUpdateSettings({ spreadMode: cycleItem(SPREAD_MODES, settings.spreadMode, delta) });
+        } else if (sysCursor === 5) {
+          handleUpdateSettings({ einkFlash: !settings.einkFlash });
+        }
+      } else if (sysTab === 'themes') {
+        // Left/Right switches theme sub-tab (PRESETS / CHASSIS / SCREEN)
+        setThemeSubTab((prev) => cycleItem(THEME_SUB_TABS, prev, delta));
+        setSysCursor(0);
+        triggerEInkFlash();
+      } else if (sysTab === 'audio') {
+        if (sysCursor === 0) {
+          handleUpdateSettings({ soundEnabled: !settings.soundEnabled });
+        } else if (sysCursor === 1) {
+          handleUpdateSettings({
+            screenHumLevel: cycleItem(HUM_LEVELS, settings.screenHumLevel, delta),
+          });
+        } else if (sysCursor === 2) {
+          handleUpdateSettings({ musicEnabled: !settings.musicEnabled });
+        } else if (sysCursor === 3) {
+          handleUpdateSettings({
+            musicPreset: cycleItem(MUSIC_PRESETS, settings.musicPreset, delta),
+          });
+        } else if (sysCursor === 4) {
+          handleUpdateSettings({
+            musicVolume: cycleItem(MUSIC_VOLUMES, settings.musicVolume, delta),
+          });
+        } else if (sysCursor === 5) {
+          handleUpdateSettings({ hapticsEnabled: !settings.hapticsEnabled });
+        } else if (sysCursor === 6) {
+          audioEngine.unlock(false);
+          audioEngine.playStartup();
+          triggerEInkFlash();
+        }
+      } else if (sysTab === 'hardware') {
+        if (sysCursor === 0) {
+          handleUpdateSettings({ tiltLightEnabled: !settings.tiltLightEnabled });
+        } else if (sysCursor === 1) {
+          handleRequestMotionPermission();
+        }
+      }
+    },
+    [
+      sysTab,
+      sysCursor,
+      settings,
+      handleUpdateSettings,
+      triggerEInkFlash,
+      handleRequestMotionPermission,
+    ]
+  );
+
+  // Confirm / Activate highlighted item via physical [A] or [RET]
+  const handleButtonA = useCallback(() => {
+    if (isSleeping) {
+      setIsSleeping(false);
+      audioEngine.playStartup();
+      triggerEInkFlash();
+      return;
+    }
+
+    if (screenMode === 'read') {
+      if (goToPageOpen) {
+        const num = parseInt(goToPageInput, 10);
+        if (!Number.isNaN(num) && num >= 1) {
+          commitPage(num - 1, true);
+        }
+        setGoToPageOpen(false);
+        setGoToPageInput('');
+      } else {
+        commitPage(currentPage + (isDualSpread ? 2 : 1), true);
+      }
+      return;
+    }
+
+    if (screenMode === 'lib') {
+      if (libTab === 'catalog') {
+        if (selectedCatalogBook) {
+          handleFetchCatalogBook(selectedCatalogBook, dossierAction);
+          return;
+        }
+        if (libCursor === 0) {
+          setCollectionIndex((i) => (i + 1) % GUTENBERG_COLLECTIONS.length);
+          return;
+        }
+        if (libCursor === 1) {
+          setLetterIndex((i) => (i + 1) % ALPHABET_FILTERS.length);
+          return;
+        }
+        const bookIdx = libCursor - 2;
+        if (bookIdx >= 0 && catalogResults[bookIdx]) {
+          setSelectedCatalogBook(catalogResults[bookIdx]);
+          setDossierAction('download');
+          triggerEInkFlash();
+          return;
+        }
+        if (bookIdx === catalogResults.length && catalogHasNext) {
+          runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, catalogPage + 1);
+          setLibCursor(2);
+          return;
+        }
+      } else if (libTab === 'on-device' && deviceBooks[libCursor]) {
+        handleOpenDeviceBook(deviceBooks[libCursor].id);
+      } else if (libTab === 'starter' && STARTER_BOOKS[libCursor]) {
+        openBook(STARTER_BOOKS[libCursor]);
+      } else if (libTab === 'bookmarks' && bookmarks[libCursor]) {
+        handleJumpToBookmark(bookmarks[libCursor]);
+      } else if (libTab === 'import') {
+        epubInputRef.current?.click();
+      }
+      return;
+    }
+
+    if (screenMode === 'sys') {
+      if (sysTab === 'themes') {
+        if (themeSubTab === 'presets' && THEME_PRESETS[sysCursor]) {
+          const p = THEME_PRESETS[sysCursor];
+          handleUpdateSettings({ chassisTheme: p.chassis, screenTheme: p.screen });
+        } else if (themeSubTab === 'chassis' && CHASSIS_THEMES[sysCursor]) {
+          handleUpdateSettings({ chassisTheme: CHASSIS_THEMES[sysCursor].id });
+        } else if (themeSubTab === 'screen' && SCREEN_THEMES[sysCursor]) {
+          handleUpdateSettings({ screenTheme: SCREEN_THEMES[sysCursor].id });
+        }
+      } else {
+        adjustSysRow(1);
+      }
+    }
+  }, [
+    isSleeping,
+    triggerEInkFlash,
+    screenMode,
+    goToPageOpen,
+    goToPageInput,
+    commitPage,
+    currentPage,
+    isDualSpread,
+    libTab,
+    selectedCatalogBook,
+    handleFetchCatalogBook,
+    dossierAction,
+    libCursor,
+    catalogResults,
+    catalogHasNext,
+    runCatalogFetch,
+    catalogQuery,
+    activeCollection.id,
+    activeLetter,
+    catalogPage,
+    deviceBooks,
+    handleOpenDeviceBook,
+    openBook,
+    bookmarks,
+    handleJumpToBookmark,
+    sysTab,
+    themeSubTab,
+    sysCursor,
+    handleUpdateSettings,
+    adjustSysRow,
+  ]);
+
+  // Back / Cancel via physical [B] or [ESC]
+  const handleButtonB = useCallback(() => {
+    if (isSleeping) {
+      setIsSleeping(false);
+      audioEngine.playStartup();
+      triggerEInkFlash();
+      return;
+    }
+
+    if (screenMode === 'read') {
+      if (goToPageOpen) {
+        setGoToPageOpen(false);
+        setGoToPageInput('');
+      } else {
+        commitPage(currentPage - (isDualSpread ? 2 : 1), true);
+      }
+      return;
+    }
+
+    if (screenMode === 'lib') {
+      if (selectedCatalogBook) {
+        setSelectedCatalogBook(null);
+        triggerEInkFlash();
+      } else {
+        setScreenMode('read');
+        triggerEInkFlash();
+      }
+      return;
+    }
+
+    if (screenMode === 'sys') {
+      setScreenMode('read');
+      triggerEInkFlash();
+    }
+  }, [
+    isSleeping,
+    triggerEInkFlash,
+    screenMode,
+    goToPageOpen,
+    commitPage,
+    currentPage,
+    isDualSpread,
+    selectedCatalogBook,
+  ]);
+
+  // Directional Pad (D-PAD ▲ ▼ ◀ ▶) — drives all menu navigation & value adjustment
+  const handleDpad = useCallback(
+    (dir: 'up' | 'down' | 'left' | 'right') => {
+      if (isSleeping) {
+        setIsSleeping(false);
+        audioEngine.playStartup();
+        triggerEInkFlash();
+        return;
+      }
+
+      if (screenMode === 'read') {
+        if (dir === 'right' || dir === 'down') {
+          commitPage(currentPage + (isDualSpread ? 2 : 1), true);
+        } else {
+          commitPage(currentPage - (isDualSpread ? 2 : 1), true);
+        }
+        return;
+      }
+
+      if (screenMode === 'lib') {
+        if (libTab === 'catalog' && selectedCatalogBook) {
+          if (dir === 'left' || dir === 'right' || dir === 'up' || dir === 'down') {
+            setDossierAction((a) => (a === 'download' ? 'stream' : 'download'));
+          }
+          return;
+        }
+
+        if (dir === 'up') {
+          setLibCursor((c) => Math.max(0, c - 1));
+          return;
+        }
+        if (dir === 'down') {
+          const max = getLibMaxIndex();
+          setLibCursor((c) => Math.min(max, c + 1));
+          return;
+        }
+
+        // Left / Right in LIB > CATALOG adjusts Collection (row 0), A–Z Letter (row 1), or Pagination row
+        if (libTab === 'catalog') {
+          if (libCursor === 0) {
+            setCollectionIndex(
+              (i) => (i + (dir === 'right' ? 1 : -1) + GUTENBERG_COLLECTIONS.length) % GUTENBERG_COLLECTIONS.length
+            );
+            return;
+          }
+          if (libCursor === 1) {
+            setLetterIndex(
+              (i) => (i + (dir === 'right' ? 1 : -1) + ALPHABET_FILTERS.length) % ALPHABET_FILTERS.length
+            );
+            return;
+          }
+          if (libCursor === catalogResults.length + 2) {
+            if (dir === 'right' && catalogHasNext) {
+              runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, catalogPage + 1);
+              setLibCursor(2);
+            } else if (dir === 'left' && catalogHasPrev) {
+              runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, catalogPage - 1);
+              setLibCursor(2);
+            }
+            return;
+          }
+        }
+
+        // Otherwise Left / Right switches LIB tabs cleanly
+        const nextTab = cycleItem(LIB_TABS, libTab, dir === 'right' ? 1 : -1);
+        setLibTab(nextTab);
+        setLibCursor(nextTab === 'catalog' ? 2 : 0);
+        setSelectedCatalogBook(null);
+        triggerEInkFlash();
+        return;
+      }
+
+      if (screenMode === 'sys') {
+        if (dir === 'up') {
+          setSysCursor((c) => Math.max(0, c - 1));
+        } else if (dir === 'down') {
+          const max = getSysMaxIndex();
+          setSysCursor((c) => Math.min(max, c + 1));
+        } else {
+          adjustSysRow(dir === 'right' ? 1 : -1);
+        }
       }
     },
     [
       isSleeping,
+      triggerEInkFlash,
       screenMode,
       commitPage,
       currentPage,
+      isDualSpread,
       libTab,
       selectedCatalogBook,
+      getLibMaxIndex,
+      libCursor,
+      catalogResults.length,
       catalogHasNext,
       catalogHasPrev,
-      catalogQuery,
-      catalogPage,
       runCatalogFetch,
-      sysTab,
-      triggerEInkFlash,
+      catalogQuery,
+      activeCollection.id,
+      activeLetter,
+      catalogPage,
+      getSysMaxIndex,
+      adjustSysRow,
     ]
   );
 
-  const handlePrevPage = useCallback(() => {
-    stepReadingPages(isDualSpread ? -2 : -1, true);
-  }, [stepReadingPages, isDualSpread]);
+  // PREV / NEXT paddles: pages in READ, top-level tabs in LIB & SYS
+  const handlePrevPaddle = useCallback(() => {
+    if (isSleeping) {
+      setIsSleeping(false);
+      audioEngine.playStartup();
+      triggerEInkFlash();
+      return;
+    }
+    if (screenMode === 'read') {
+      commitPage(currentPage - (isDualSpread ? 2 : 1), true);
+    } else if (screenMode === 'lib') {
+      const prevTab = cycleItem(LIB_TABS, libTab, -1);
+      setLibTab(prevTab);
+      setLibCursor(prevTab === 'catalog' ? 2 : 0);
+      setSelectedCatalogBook(null);
+      triggerEInkFlash();
+    } else if (screenMode === 'sys') {
+      setSysTab((t) => cycleItem(SYS_TABS, t, -1));
+      setSysCursor(0);
+      triggerEInkFlash();
+    }
+  }, [isSleeping, triggerEInkFlash, screenMode, commitPage, currentPage, isDualSpread, libTab]);
 
-  const handleNextPage = useCallback(() => {
-    stepReadingPages(isDualSpread ? 2 : 1, true);
-  }, [stepReadingPages, isDualSpread]);
+  const handleNextPaddle = useCallback(() => {
+    if (isSleeping) {
+      setIsSleeping(false);
+      audioEngine.playStartup();
+      triggerEInkFlash();
+      return;
+    }
+    if (screenMode === 'read') {
+      commitPage(currentPage + (isDualSpread ? 2 : 1), true);
+    } else if (screenMode === 'lib') {
+      const nextTab = cycleItem(LIB_TABS, libTab, 1);
+      setLibTab(nextTab);
+      setLibCursor(nextTab === 'catalog' ? 2 : 0);
+      setSelectedCatalogBook(null);
+      triggerEInkFlash();
+    } else if (screenMode === 'sys') {
+      setSysTab((t) => cycleItem(SYS_TABS, t, 1));
+      setSysCursor(0);
+      triggerEInkFlash();
+    }
+  }, [isSleeping, triggerEInkFlash, screenMode, commitPage, currentPage, isDualSpread, libTab]);
 
+  // Horizontal Knurled Page Roller: pages in READ, silky list scroll in LIB & SYS
   const handleRollerStep = useCallback(
     (delta: number) => {
       if (isSleeping) return;
       if (screenMode === 'read') {
         const scaled = isDualSpread ? delta * 2 : delta;
-        // Skip heavy e-ink flash on rapid roller ticks so scrubbing feels liquid-fast
         commitPage(currentPage + scaled, Math.abs(delta) === 1 && !isDualSpread);
       } else if (screenMode === 'lib') {
-        setSelectedListIndex((i) => Math.max(0, i + (delta > 0 ? 1 : -1)));
+        const max = getLibMaxIndex();
+        setLibCursor((c) => Math.max(0, Math.min(max, c + (delta > 0 ? 1 : -1))));
+      } else if (screenMode === 'sys') {
+        const max = getSysMaxIndex();
+        setSysCursor((c) => Math.max(0, Math.min(max, c + (delta > 0 ? 1 : -1))));
       }
     },
-    [isSleeping, screenMode, isDualSpread, commitPage, currentPage]
+    [isSleeping, screenMode, isDualSpread, commitPage, currentPage, getLibMaxIndex, getSysMaxIndex]
   );
 
-  // Top Bar LIB / SYS / PWR handlers
+  // Top Bar LIB / SYS / PWR toggles
   const handleToggleLib = useCallback(() => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
     }
     setGoToPageOpen(false);
-    setScreenMode((m) => (m === 'lib' ? 'read' : 'lib'));
+    setScreenMode((m) => {
+      const next = m === 'lib' ? 'read' : 'lib';
+      if (next === 'lib') {
+        setLibCursor(libTab === 'catalog' ? 2 : 0);
+      }
+      return next;
+    });
     triggerEInkFlash();
-  }, [isSleeping, triggerEInkFlash]);
+  }, [isSleeping, libTab, triggerEInkFlash]);
 
   const handleToggleSys = useCallback(() => {
     if (isSleeping) {
@@ -526,7 +1017,11 @@ export const App: React.FC = () => {
       audioEngine.playStartup();
     }
     setGoToPageOpen(false);
-    setScreenMode((m) => (m === 'sys' ? 'read' : 'sys'));
+    setScreenMode((m) => {
+      const next = m === 'sys' ? 'read' : 'sys';
+      if (next === 'sys') setSysCursor(0);
+      return next;
+    });
     triggerEInkFlash();
   }, [isSleeping, triggerEInkFlash]);
 
@@ -544,216 +1039,135 @@ export const App: React.FC = () => {
     });
   }, [triggerEInkFlash]);
 
-  const handleWakeFromSleep = useCallback(() => {
-    audioEngine.unlock(false);
-    setIsSleeping(false);
-    audioEngine.playStartup();
-    triggerEInkFlash();
-  }, [triggerEInkFlash]);
-
-  // Go-To-Page submission
-  const handleSubmitGoToPage = useCallback(() => {
-    const num = parseInt(goToPageInput, 10);
-    if (!Number.isNaN(num) && num >= 1) {
-      commitPage(num - 1, true);
-    }
-    setGoToPageOpen(false);
-    setGoToPageInput('');
-  }, [goToPageInput, commitPage]);
-
-  // iOS DeviceOrientation permission request inside SYS > HARDWARE
-  const handleRequestMotionPermission = useCallback(async () => {
-    audioEngine.playModeClick();
-    const doe = window.DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<string>;
-    };
-    if (typeof doe?.requestPermission === 'function') {
-      try {
-        const res = await doe.requestPermission();
-        setMotionStatus(res === 'granted' ? 'GRANTED · ACTIVE' : `DENIED (${res.toUpperCase()})`);
-      } catch {
-        setMotionStatus('REQUEST BLOCKED');
-      }
-    } else {
-      setMotionStatus('ACTIVE (AUTO / MOUSE)');
-    }
-  }, []);
-
-  // Unified Keyboard Handler (Mini Chicklet Keyboard + Physical Desktop/iPad Keyboard)
+  // Unified Chicklet + Physical Keyboard Handler
   const handleHardwareKey = useCallback(
     (action: HardwareKeyAction) => {
       if (isSleeping) {
-        handleWakeFromSleep();
+        setIsSleeping(false);
+        audioEngine.playStartup();
+        triggerEInkFlash();
         return;
       }
 
-      // 1. Go-To-Page modal active inside e-ink screen
+      if (action.type === 'arrow') {
+        handleDpad(action.dir);
+        return;
+      }
+
+      if (action.type === 'enter') {
+        handleButtonA();
+        return;
+      }
+
       if (goToPageOpen && screenMode === 'read') {
         if (action.type === 'char' && /^[0-9]$/.test(action.value)) {
           setGoToPageInput((prev) => (prev + action.value).slice(0, 4));
         } else if (action.type === 'backspace') {
-          setGoToPageInput((prev) => prev.slice(0, -1));
-        } else if (action.type === 'enter') {
-          handleSubmitGoToPage();
+          if (goToPageInput.length > 0) {
+            setGoToPageInput((prev) => prev.slice(0, -1));
+          } else {
+            setGoToPageOpen(false);
+          }
         }
         return;
       }
 
-      // 2. Reading mode
       if (screenMode === 'read') {
-        if (action.type === 'arrow') {
-          if (action.dir === 'right' || action.dir === 'down') handleNextPage();
-          if (action.dir === 'left' || action.dir === 'up') handlePrevPage();
-        } else if (action.type === 'space') {
-          handleNextPage();
+        if (action.type === 'space') {
+          commitPage(currentPage + (isDualSpread ? 2 : 1), true);
         } else if (action.type === 'char') {
           if (/^[0-9]$/.test(action.value)) {
             setGoToPageOpen(true);
             setGoToPageInput(action.value);
           } else {
-            // Instant jump into Live Project Gutenberg search as soon as user starts typing!
+            // Instant live Gutenberg search by typing anywhere on chicklet keyboard!
             setScreenMode('lib');
             setLibTab('catalog');
             setSelectedCatalogBook(null);
             setCatalogQuery(action.value);
+            setLibCursor(2);
             triggerEInkFlash();
           }
         }
         return;
       }
 
-      // 3. Library mode
       if (screenMode === 'lib') {
         if (action.type === 'char') {
           if (libTab !== 'catalog') setLibTab('catalog');
           setSelectedCatalogBook(null);
           setCatalogQuery((q) => q + action.value);
+          setLibCursor(2);
         } else if (action.type === 'space') {
           if (libTab === 'catalog') setCatalogQuery((q) => q + ' ');
         } else if (action.type === 'backspace') {
           if (selectedCatalogBook) {
             setSelectedCatalogBook(null);
-          } else if (libTab === 'catalog') {
+            triggerEInkFlash();
+          } else if (libTab === 'catalog' && catalogQuery.length > 0) {
             setCatalogQuery((q) => q.slice(0, -1));
-          }
-        } else if (action.type === 'arrow') {
-          if (action.dir === 'down') {
-            setSelectedListIndex((i) => i + 1);
-          } else if (action.dir === 'up') {
-            setSelectedListIndex((i) => Math.max(0, i - 1));
-          } else if (action.dir === 'right') {
-            const idx = LIB_TABS.indexOf(libTab);
-            setLibTab(LIB_TABS[(idx + 1) % LIB_TABS.length]);
-            setSelectedListIndex(0);
-            triggerEInkFlash();
-          } else if (action.dir === 'left') {
-            const idx = LIB_TABS.indexOf(libTab);
-            setLibTab(LIB_TABS[(idx - 1 + LIB_TABS.length) % LIB_TABS.length]);
-            setSelectedListIndex(0);
-            triggerEInkFlash();
-          }
-        } else if (action.type === 'enter') {
-          if (libTab === 'catalog') {
-            if (selectedCatalogBook) {
-              handleFetchCatalogBook(selectedCatalogBook, 'stream');
-            } else if (catalogResults[selectedListIndex]) {
-              setSelectedCatalogBook(catalogResults[selectedListIndex]);
-            } else {
-              runCatalogFetch(catalogQuery, 1);
-            }
-          } else if (libTab === 'starter' && STARTER_BOOKS[selectedListIndex]) {
-            openBook(STARTER_BOOKS[selectedListIndex]);
-          } else if (libTab === 'on-device' && deviceBooks[selectedListIndex]) {
-            handleOpenDeviceBook(deviceBooks[selectedListIndex].id);
+          } else {
+            handleButtonB();
           }
         }
         return;
       }
 
-      // 4. System menu mode
-      if (screenMode === 'sys') {
-        if (action.type === 'arrow') {
-          if (action.dir === 'right') {
-            const idx = SYS_TABS.indexOf(sysTab);
-            setSysTab(SYS_TABS[(idx + 1) % SYS_TABS.length]);
-            triggerEInkFlash();
-          } else if (action.dir === 'left') {
-            const idx = SYS_TABS.indexOf(sysTab);
-            setSysTab(SYS_TABS[(idx - 1 + SYS_TABS.length) % SYS_TABS.length]);
-            triggerEInkFlash();
-          }
-        }
+      if (screenMode === 'sys' && action.type === 'backspace') {
+        handleButtonB();
       }
     },
     [
       isSleeping,
-      handleWakeFromSleep,
+      triggerEInkFlash,
+      handleDpad,
+      handleButtonA,
       goToPageOpen,
       screenMode,
-      handleSubmitGoToPage,
-      handleNextPage,
-      handlePrevPage,
-      triggerEInkFlash,
+      goToPageInput,
+      commitPage,
+      currentPage,
+      isDualSpread,
       libTab,
       selectedCatalogBook,
-      catalogResults,
-      selectedListIndex,
-      handleFetchCatalogBook,
-      runCatalogFetch,
       catalogQuery,
-      openBook,
-      deviceBooks,
-      handleOpenDeviceBook,
-      sysTab,
+      handleButtonB,
     ]
   );
 
-  // Physical Keyboard bindings (Desktop & iPad hardware keyboards)
+  // Physical Keyboard bindings for Desktop & iPad external keyboards
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const activeEl = document.activeElement;
-      const isTypingInInput =
-        activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
 
       if (e.key === 'Escape') {
-        if (goToPageOpen) {
-          setGoToPageOpen(false);
-        } else if (selectedCatalogBook) {
-          setSelectedCatalogBook(null);
-        } else if (screenMode !== 'read') {
-          setScreenMode('read');
-          triggerEInkFlash();
-        }
-        return;
-      }
-
-      if (isTypingInInput) return;
-
-      if (e.key === 'ArrowRight') {
         e.preventDefault();
-        audioEngine.playPaddle('next');
-        handleHardwareKey({ type: 'arrow', dir: 'right' });
+        audioEngine.playModeClick();
+        handleButtonB();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        audioEngine.playKeyTap('action');
+        handleDpad('right');
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        audioEngine.playPaddle('prev');
-        handleHardwareKey({ type: 'arrow', dir: 'left' });
+        audioEngine.playKeyTap('action');
+        handleDpad('left');
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         audioEngine.playKeyTap('action');
-        handleHardwareKey({ type: 'arrow', dir: 'up' });
+        handleDpad('up');
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         audioEngine.playKeyTap('action');
-        handleHardwareKey({ type: 'arrow', dir: 'down' });
+        handleDpad('down');
       } else if (e.key === ' ') {
         e.preventDefault();
         audioEngine.playKeyTap('space');
         handleHardwareKey({ type: 'space' });
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        audioEngine.playKeyTap('action');
-        handleHardwareKey({ type: 'enter' });
+        audioEngine.playModeClick();
+        handleButtonA();
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         audioEngine.playKeyTap('action');
@@ -766,123 +1180,89 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleHardwareKey, goToPageOpen, selectedCatalogBook, screenMode, triggerEInkFlash]);
-
-  const handleUpdateSettings = useCallback(
-    (partial: Partial<FolioSettings>) => {
-      audioEngine.unlock(false);
-      audioEngine.playKeyTap('action');
-      setSettings((prev) => ({ ...prev, ...partial }));
-      if (partial.screenTheme || partial.fontSize || partial.lineHeight || partial.marginLevel) {
-        triggerEInkFlash();
-      }
-    },
-    [triggerEInkFlash]
-  );
+  }, [handleHardwareKey, handleButtonA, handleButtonB, handleDpad]);
 
   return (
-    <Chassis
-      chassisTheme={settings.chassisTheme}
-      tiltLightEnabled={settings.tiltLightEnabled}
-      isLandscapeFolio={isLandscapeFolio}
-      screenMode={screenMode}
-      isBusy={Boolean(transferState?.active) || catalogLoading}
-      isSleeping={isSleeping}
-      currentPage={currentPage}
-      totalPages={pages.length}
-      isBookmarked={isCurrentBookmarked}
-      onToggleLib={handleToggleLib}
-      onToggleSys={handleToggleSys}
-      onTogglePower={handleTogglePower}
-      onPrevPage={handlePrevPage}
-      onNextPage={handleNextPage}
-      onRollerStep={handleRollerStep}
-      onToggleMark={handleToggleMark}
-      onOdometerClick={() => {
-        audioEngine.playKeyTap('action');
-        if (screenMode !== 'read') setScreenMode('read');
-        setGoToPageOpen((o) => !o);
-        setGoToPageInput('');
-      }}
-      onKeyboardAction={handleHardwareKey}
-    >
-      <EInkScreen
-        mode={screenMode}
-        libTab={libTab}
-        sysTab={sysTab}
-        isSleeping={isSleeping}
-        flashNonce={flashNonce}
-        settings={settings}
-        isDualSpread={isDualSpread}
-        activeBook={activeBook}
-        pages={pages}
-        currentPage={currentPage}
-        isCurrentBookmarked={isCurrentBookmarked}
-        onMeasureReadingArea={handleMeasureReadingArea}
-        goToPageOpen={goToPageOpen}
-        goToPageInput={goToPageInput}
-        onCloseGoToPage={() => setGoToPageOpen(false)}
-        onSubmitGoToPage={handleSubmitGoToPage}
-        onSelectLibTab={(tab) => {
-          audioEngine.playKeyTap('action');
-          setLibTab(tab);
-          setSelectedListIndex(0);
-          setSelectedCatalogBook(null);
-          triggerEInkFlash();
+    <>
+      {/* Hidden EPUB file picker triggered from hardware [A] / [RET] inside LIB > EPUB */}
+      <input
+        ref={epubInputRef}
+        type="file"
+        accept=".epub,application/epub+zip"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleImportEpub(f);
+          e.target.value = '';
         }}
-        starterBooks={STARTER_BOOKS}
-        deviceBooks={deviceBooks}
-        bookmarks={bookmarks}
-        catalogQuery={catalogQuery}
-        catalogResults={catalogResults}
-        catalogLoading={catalogLoading}
-        catalogError={catalogError}
-        catalogPage={catalogPage}
-        catalogHasNext={catalogHasNext}
-        catalogHasPrev={catalogHasPrev}
-        selectedCatalogBook={selectedCatalogBook}
-        selectedListIndex={selectedListIndex}
-        transferState={transferState}
-        onCatalogQueryChange={setCatalogQuery}
-        onCatalogSearchSubmit={() => runCatalogFetch(catalogQuery, 1)}
-        onCatalogPageChange={(p) => runCatalogFetch(catalogQuery, p)}
-        onSelectCatalogBook={(b) => {
-          audioEngine.playKeyTap('action');
-          setSelectedCatalogBook(b);
-          triggerEInkFlash();
-        }}
-        onStreamCatalogBook={(b) => handleFetchCatalogBook(b, 'stream')}
-        onDownloadCatalogBook={(b) => handleFetchCatalogBook(b, 'download')}
-        onOpenStarterBook={(b) => {
-          audioEngine.playModeClick();
-          openBook(b);
-        }}
-        onOpenDeviceBook={handleOpenDeviceBook}
-        onDeleteDeviceBook={handleDeleteDeviceBook}
-        onJumpToBookmark={handleJumpToBookmark}
-        onDeleteBookmark={handleDeleteBookmark}
-        onImportEpubFile={handleImportEpub}
-        onReturnToReading={() => {
-          audioEngine.playModeClick();
-          setScreenMode('read');
-          triggerEInkFlash();
-        }}
-        onSelectSysTab={(tab) => {
-          audioEngine.playKeyTap('action');
-          setSysTab(tab);
-          triggerEInkFlash();
-        }}
-        onUpdateSettings={handleUpdateSettings}
-        onRequestMotionPermission={handleRequestMotionPermission}
-        motionStatus={motionStatus}
-        onTestStartup={() => {
-          audioEngine.unlock(false);
-          audioEngine.playStartup();
-          triggerEInkFlash();
-        }}
-        onWakeFromSleep={handleWakeFromSleep}
       />
-    </Chassis>
+
+      <Chassis
+        chassisTheme={settings.chassisTheme}
+        tiltLightEnabled={settings.tiltLightEnabled}
+        isLandscapeFolio={isLandscapeFolio}
+        screenMode={screenMode}
+        isBusy={Boolean(transferState?.active) || catalogLoading}
+        isSleeping={isSleeping}
+        currentPage={currentPage}
+        totalPages={pages.length}
+        isBookmarked={isCurrentBookmarked}
+        onToggleLib={handleToggleLib}
+        onToggleSys={handleToggleSys}
+        onTogglePower={handleTogglePower}
+        onPrevPage={handlePrevPaddle}
+        onNextPage={handleNextPaddle}
+        onRollerStep={handleRollerStep}
+        onToggleMark={handleToggleMark}
+        onOdometerClick={() => {
+          audioEngine.unlock(false);
+          audioEngine.playKeyTap('action');
+          if (screenMode !== 'read') setScreenMode('read');
+          setGoToPageOpen((o) => !o);
+          setGoToPageInput('');
+        }}
+        onDpad={handleDpad}
+        onButtonA={handleButtonA}
+        onButtonB={handleButtonB}
+        onKeyboardAction={handleHardwareKey}
+      >
+        <EInkScreen
+          mode={screenMode}
+          libTab={libTab}
+          sysTab={sysTab}
+          themeSubTab={themeSubTab}
+          isSleeping={isSleeping}
+          flashNonce={flashNonce}
+          settings={settings}
+          isDualSpread={isDualSpread}
+          libCursor={libCursor}
+          sysCursor={sysCursor}
+          dossierAction={dossierAction}
+          activeBook={activeBook}
+          pages={pages}
+          currentPage={currentPage}
+          isCurrentBookmarked={isCurrentBookmarked}
+          onMeasureReadingArea={handleMeasureReadingArea}
+          goToPageOpen={goToPageOpen}
+          goToPageInput={goToPageInput}
+          starterBooks={STARTER_BOOKS}
+          deviceBooks={deviceBooks}
+          bookmarks={bookmarks}
+          catalogQuery={catalogQuery}
+          catalogCollectionLabel={activeCollection.label}
+          catalogLetter={activeLetter}
+          catalogResults={catalogResults}
+          catalogLoading={catalogLoading}
+          catalogError={catalogError}
+          catalogPage={catalogPage}
+          catalogHasNext={catalogHasNext}
+          catalogHasPrev={catalogHasPrev}
+          selectedCatalogBook={selectedCatalogBook}
+          transferState={transferState}
+          motionStatus={motionStatus}
+        />
+      </Chassis>
+    </>
   );
 };
 

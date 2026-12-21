@@ -256,34 +256,62 @@ body,
 }
 
 /* ==========================================================================
-   DEEPLY RECESSED E-INK DISPLAY BEZEL & STOCK EFFECTS
+   DEEPLY RECESSED RETRO OPTICAL LCD / E-INK DISPLAY ASSEMBLY (NON-TOUCH)
    ========================================================================== */
 .eink-bezel-outer {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: 7px;
-  padding: 5px;
+  border-radius: 9px;
+  padding: clamp(5px, 0.9dvh, 9px);
   background: linear-gradient(180deg, var(--well-bg) 0%, var(--bezel-outer) 100%);
   box-shadow:
-    inset 0 3px 6px var(--well-shadow),
-    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 4px 8px var(--well-shadow),
+    inset 0 1px 2px rgba(0, 0, 0, 0.45),
     0 1px 0 var(--chassis-edge-hi);
   display: flex;
   flex-direction: column;
+  /* Strictly non-touch glass viewport */
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
+/* Deep gloss-black vintage acrylic/glass bezel frame (Anvil & Altar / Braun / DMG aesthetic) */
 .eink-bezel-inner {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: 4px;
-  padding: 2px;
-  background: var(--bezel-inner);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
+  border-radius: 6px;
+  padding: clamp(8px, 1.2dvh, 13px) clamp(8px, 1.3vw, 14px) clamp(16px, 2.3dvh, 22px);
+  background: linear-gradient(160deg, #1b1b1e 0%, #0d0d0f 55%, #161619 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.92),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07),
+    0 2px 4px rgba(0, 0, 0, 0.35);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  pointer-events: none;
+}
+
+/* Crisp vintage silkscreen micro-legend along the bottom black glass bezel chin */
+.eink-bezel-chin {
+  position: absolute;
+  left: clamp(10px, 1.5vw, 16px);
+  right: clamp(10px, 1.5vw, 16px);
+  bottom: clamp(3px, 0.45dvh, 5px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: clamp(6.5px, 0.85vmin, 8.5px);
+  letter-spacing: 0.16em;
+  color: rgba(215, 212, 202, 0.48);
+  text-transform: uppercase;
+  pointer-events: none;
+  z-index: 9;
 }
 
 .eink-panel {
@@ -292,45 +320,87 @@ body,
   min-height: 0;
   background: linear-gradient(175deg, var(--screen-bg) 0%, var(--screen-bg-2) 100%);
   color: var(--screen-ink);
-  border-radius: 2px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.72);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* Deep recessed optical polarizer shadow: ink visibly sits ~2mm beneath protective lens */
   box-shadow:
-    inset 0 5px 12px var(--screen-shadow),
-    inset 0 1px 3px rgba(0, 0, 0, 0.25),
-    inset 3px 0 8px rgba(0, 0, 0, 0.1),
-    inset -3px 0 8px rgba(0, 0, 0, 0.1);
-  text-shadow: var(--screen-glow, none);
+    inset 0 6px 14px var(--screen-shadow),
+    inset 0 2px 4px rgba(0, 0, 0, 0.38),
+    inset 5px 0 11px rgba(0, 0, 0, 0.16),
+    inset -5px 0 11px rgba(0, 0, 0, 0.14),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.12);
+  /* Classic reflective LCD/e-ink subtle sub-surface ink shadow on light stocks */
+  text-shadow: var(--screen-glow, 0.55px 0.9px 0 rgba(0, 0, 0, 0.11));
   transition: background 180ms ease, color 180ms ease;
+  pointer-events: none;
 }
 
-/* Paper grain overlay inside e-ink panel */
+/* Universal realistic dot-matrix LCD cell grid + paper micro-grain across ALL screen themes */
 .eink-paper-texture {
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: 4;
-  opacity: var(--screen-paper-opacity, 0.06);
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+  opacity: 0.24;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 1px, transparent 1px),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+  background-size: 3px 3px, 3px 3px, 160px 160px;
   mix-blend-mode: multiply;
 }
 
-/* Specular glass/matte sheen across e-ink bezel */
-.eink-bezel-sheen {
+/* Dark / emissive LCD & phosphor themes get crisp dark sub-pixel cell gaps */
+[data-screen='amber-phosphor'] .eink-paper-texture,
+[data-screen='green-phosphor'] .eink-paper-texture,
+[data-screen='night-obsidian'] .eink-paper-texture,
+[data-screen='crimson-night'] .eink-paper-texture {
+  opacity: 0.34;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.58) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.58) 1px, transparent 1px);
+  background-size: 3px 3px, 3px 3px;
+  mix-blend-mode: normal;
+}
+
+/* Subtle dark polarizer corner vignette + top LCD rim depth */
+.eink-lcd-vignette {
   pointer-events: none;
   position: absolute;
   inset: 0;
-  z-index: 8;
-  background: linear-gradient(
-    125deg,
-    rgba(255, 255, 255, 0) 20%,
-    rgba(255, 255, 255, 0.09) 48%,
-    rgba(255, 255, 255, 0) 70%
-  );
-  background-size: 200% 200%;
-  background-position: var(--light-x) var(--light-y);
-  opacity: 0.8;
+  z-index: 6;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0) 9%),
+    radial-gradient(
+      ellipse 84% 84% at 50% 48%,
+      rgba(0, 0, 0, 0) 60%,
+      rgba(0, 0, 0, 0.22) 100%
+    );
+}
+
+/* Vintage diagonal protective glass specular reflection over the glossy black bezel & display */
+.eink-bezel-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 4px;
+  border-radius: 6px;
+  z-index: 10;
+  background:
+    linear-gradient(
+      126deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.04) 28%,
+      rgba(255, 255, 255, 0) 28.6%
+    ),
+    radial-gradient(
+      ellipse 70% 55% at var(--light-x) var(--light-y),
+      rgba(255, 255, 255, 0.12) 0%,
+      rgba(255, 255, 255, 0) 62%
+    );
+  opacity: 0.92;
 }
 
 /* CRT Phosphor subtle scanlines */
@@ -343,25 +413,41 @@ body,
   background:
     repeating-linear-gradient(
       0deg,
-      rgba(0, 0, 0, 0.22) 0px,
-      rgba(0, 0, 0, 0.22) 1px,
+      rgba(0, 0, 0, 0.28) 0px,
+      rgba(0, 0, 0, 0.28) 1px,
       transparent 1px,
       transparent 3px
     ),
-    radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.35) 100%);
+    radial-gradient(circle at 50% 50%, transparent 52%, rgba(0, 0, 0, 0.42) 100%);
 }
 
-/* Game Boy DMG Olive subtle dot-matrix pixel grid */
+/* Game Boy DMG Olive crisp reflective dot-matrix pixel grid */
 [data-screen='dmg-olive'] .eink-stock-fx {
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: 5;
-  opacity: 0.18;
+  opacity: 0.26;
   background-image:
-    linear-gradient(to right, rgba(15, 56, 15, 0.35) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 56, 15, 0.35) 1px, transparent 1px);
+    linear-gradient(to right, rgba(15, 56, 15, 0.42) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 56, 15, 0.42) 1px, transparent 1px);
   background-size: 3px 3px;
+}
+
+/* Hardware focus/selection block cursor inside menus */
+.hw-cursor-blink {
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  vertical-align: -2px;
+  background: currentColor;
+  animation: hw-blink 1s steps(2, start) infinite;
+}
+
+@keyframes hw-blink {
+  to {
+    visibility: hidden;
+  }
 }
 
 /* Authentic E-Ink Ghost / Flash Refresh Pulse */
@@ -639,6 +725,173 @@ body,
 
 .hw-mark-btn:active {
   transform: translateY(2px);
+}
+
+/* ==========================================================================
+   TACTILE CROSS D-PAD & ROUND A / B HARDWARE MENU BUTTONS
+   ========================================================================== */
+.dpad-well {
+  position: relative;
+  width: clamp(66px, 8.6dvh, 88px);
+  height: clamp(66px, 8.6dvh, 88px);
+  border-radius: 999px;
+  background: radial-gradient(circle at 50% 45%, var(--well-bg) 0%, rgba(0, 0, 0, 0.32) 100%);
+  box-shadow:
+    inset 0 3px 7px var(--well-shadow),
+    0 1px 0 var(--chassis-edge-hi);
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  padding: 5px;
+  flex-shrink: 0;
+}
+
+.dpad-arm {
+  border: 1px solid var(--key-border);
+  background: linear-gradient(180deg, var(--key-bg-top) 0%, var(--key-bg) 100%);
+  color: var(--key-sub);
+  font-size: clamp(8px, 1.1vmin, 11px);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 50ms ease, background 50ms ease;
+}
+
+.dpad-arm:active {
+  background: var(--key-bg-pressed);
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.55);
+}
+
+.dpad-up {
+  grid-column: 2;
+  grid-row: 1;
+  border-radius: 4px 4px 0 0;
+  border-bottom: none;
+}
+
+.dpad-down {
+  grid-column: 2;
+  grid-row: 3;
+  border-radius: 0 0 4px 4px;
+  border-top: none;
+}
+
+.dpad-left {
+  grid-column: 1;
+  grid-row: 2;
+  border-radius: 4px 0 0 4px;
+  border-right: none;
+}
+
+.dpad-right {
+  grid-column: 3;
+  grid-row: 2;
+  border-radius: 0 4px 4px 0;
+  border-left: none;
+}
+
+.dpad-center {
+  grid-column: 2;
+  grid-row: 2;
+  background: radial-gradient(circle at 50% 55%, var(--key-bg-pressed) 0%, var(--key-bg) 72%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.ab-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.1vw, 12px);
+  flex-shrink: 0;
+}
+
+.ab-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ab-slot-b {
+  transform: translateY(6px);
+}
+
+.ab-slot-a {
+  transform: translateY(-6px);
+}
+
+.ab-well {
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--well-bg);
+  box-shadow:
+    inset 0 2px 5px var(--well-shadow),
+    0 1px 0 var(--chassis-edge-hi);
+}
+
+.ab-well-a {
+  background: linear-gradient(180deg, #ef7a2c 0%, #a84210 100%);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 226, 190, 0.45),
+    0 1px 0 var(--chassis-edge-hi);
+}
+
+.ab-btn {
+  width: clamp(32px, 4.3dvh, 44px);
+  height: clamp(32px, 4.3dvh, 44px);
+  border-radius: 999px;
+  border: 1px solid var(--key-border);
+  font-family: var(--font-mono);
+  font-size: clamp(11px, 1.45vmin, 15px);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 55ms ease, box-shadow 55ms ease;
+}
+
+.ab-btn-b {
+  background: radial-gradient(circle at 38% 30%, var(--key-bg-top) 0%, var(--key-bg) 70%);
+  color: var(--key-ink);
+  box-shadow:
+    0 2.5px 0 rgba(0, 0, 0, 0.62),
+    0 4px 5px rgba(0, 0, 0, 0.28),
+    inset 0 1px 1px rgba(255, 255, 255, 0.16);
+}
+
+.ab-btn-a {
+  border-color: #4f2009;
+  background: radial-gradient(circle at 38% 28%, #d46936 0%, #9b3b18 72%, #6d260c 100%);
+  color: #fcebd6;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 2.5px 0 #3f1806,
+    0 4px 6px rgba(0, 0, 0, 0.32),
+    inset 0 1px 1.5px rgba(255, 212, 170, 0.35);
+}
+
+.ab-btn:active {
+  transform: translateY(1.5px);
+  box-shadow:
+    0 0.5px 0 rgba(0, 0, 0, 0.6),
+    inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.ab-label {
+  font-family: var(--font-mono);
+  font-size: clamp(7px, 0.85vmin, 9px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--chassis-ink-muted);
+  text-shadow: 0 1px 0 var(--chassis-seam-hi);
 }
 
 /* ==========================================================================

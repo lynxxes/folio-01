@@ -23,6 +23,9 @@ interface ChassisProps {
   onRollerStep: (delta: number) => void;
   onToggleMark: () => void;
   onOdometerClick: () => void;
+  onDpad: (dir: 'up' | 'down' | 'left' | 'right') => void;
+  onButtonA: () => void;
+  onButtonB: () => void;
   onKeyboardAction: (action: HardwareKeyAction) => void;
   children: React.ReactNode;
 }
@@ -98,6 +101,9 @@ export const Chassis: React.FC<ChassisProps> = ({
   onRollerStep,
   onToggleMark,
   onOdometerClick,
+  onDpad,
+  onButtonA,
+  onButtonB,
   onKeyboardAction,
   children,
 }) => {
@@ -114,7 +120,6 @@ export const Chassis: React.FC<ChassisProps> = ({
 
     const handleOrientation = (ev: DeviceOrientationEvent) => {
       if (ev.gamma === null || ev.beta === null) return;
-      // gamma: left/right tilt (-90..90), beta: front/back tilt (-180..180)
       const normX = Math.max(8, Math.min(92, 50 + (ev.gamma / 45) * 38));
       const normY = Math.max(8, Math.min(92, 35 + ((ev.beta - 40) / 45) * 38));
       root.style.setProperty('--light-x', `${normX.toFixed(1)}%`);
@@ -149,6 +154,158 @@ export const Chassis: React.FC<ChassisProps> = ({
   }, []);
 
   const speakerDots = Math.max(18, Math.min(64, Math.floor((viewportWidth - 64) / 14)));
+
+  const renderTactileActionCluster = () => (
+    <div className="flex items-center justify-between gap-2.5 px-0.5">
+      {/* Left: Tactile Cross D-Pad */}
+      <div className="dpad-well" role="group" aria-label="Directional Pad">
+        <button
+          id="hw-dpad-up"
+          type="button"
+          className="dpad-arm dpad-up"
+          aria-label="D-Pad Up"
+          onClick={() => {
+            audioEngine.unlock(false);
+            audioEngine.playKeyTap('action');
+            onDpad('up');
+          }}
+        >
+          ▲
+        </button>
+        <button
+          id="hw-dpad-left"
+          type="button"
+          className="dpad-arm dpad-left"
+          aria-label="D-Pad Left"
+          onClick={() => {
+            audioEngine.unlock(false);
+            audioEngine.playKeyTap('action');
+            onDpad('left');
+          }}
+        >
+          ◀
+        </button>
+        <div className="dpad-center" aria-hidden="true" />
+        <button
+          id="hw-dpad-right"
+          type="button"
+          className="dpad-arm dpad-right"
+          aria-label="D-Pad Right"
+          onClick={() => {
+            audioEngine.unlock(false);
+            audioEngine.playKeyTap('action');
+            onDpad('right');
+          }}
+        >
+          ▶
+        </button>
+        <button
+          id="hw-dpad-down"
+          type="button"
+          className="dpad-arm dpad-down"
+          aria-label="D-Pad Down"
+          onClick={() => {
+            audioEngine.unlock(false);
+            audioEngine.playKeyTap('action');
+            onDpad('down');
+          }}
+        >
+          ▼
+        </button>
+      </div>
+
+      {/* Center: PREV / NEXT Paddles + Wide Backlit Amber MARK */}
+      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="hw-paddle-well">
+            <button
+              id="hw-paddle-prev"
+              type="button"
+              className="hw-paddle !h-[clamp(27px,3.5dvh,38px)]"
+              onClick={() => {
+                audioEngine.unlock(false);
+                audioEngine.playPaddle('prev');
+                onPrevPage();
+              }}
+            >
+              <span>◀</span>
+              <span>PREV</span>
+            </button>
+          </div>
+
+          <div className="hw-paddle-well">
+            <button
+              id="hw-paddle-next"
+              type="button"
+              className="hw-paddle !h-[clamp(27px,3.5dvh,38px)]"
+              onClick={() => {
+                audioEngine.unlock(false);
+                audioEngine.playPaddle('next');
+                onNextPage();
+              }}
+            >
+              <span>NEXT</span>
+              <span>▶</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="hw-paddle-well">
+          <button
+            id="hw-btn-mark"
+            type="button"
+            className={`hw-mark-btn !h-[clamp(26px,3.3dvh,36px)] ${isBookmarked ? 'is-marked' : ''}`}
+            onClick={onToggleMark}
+            aria-pressed={isBookmarked}
+          >
+            <span>{isBookmarked ? '★' : '☆'}</span>
+            <span>MARK</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Right: Classic Handheld B (Back) & A (Select) Round Buttons */}
+      <div className="ab-cluster" role="group" aria-label="Menu Action Buttons">
+        <div className="ab-slot ab-slot-b">
+          <div className="ab-well">
+            <button
+              id="hw-btn-b"
+              type="button"
+              className="ab-btn ab-btn-b"
+              aria-label="B Back Button"
+              onClick={() => {
+                audioEngine.unlock(false);
+                audioEngine.playModeClick();
+                onButtonB();
+              }}
+            >
+              B
+            </button>
+          </div>
+          <span className="ab-label">BACK</span>
+        </div>
+
+        <div className="ab-slot ab-slot-a">
+          <div className="ab-well ab-well-a">
+            <button
+              id="hw-btn-a"
+              type="button"
+              className="ab-btn ab-btn-a"
+              aria-label="A Select Button"
+              onClick={() => {
+                audioEngine.unlock(false);
+                audioEngine.playModeClick();
+                onButtonA();
+              }}
+            >
+              A
+            </button>
+          </div>
+          <span className="ab-label">OK</span>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="folio-stage">
@@ -235,11 +392,17 @@ export const Chassis: React.FC<ChassisProps> = ({
         </header>
 
         {/* ================================================================
-            2. DEEPLY RECESSED E-INK DISPLAY WELL
+            2. DEEPLY RECESSED RETRO OPTICAL DISPLAY WELL (NON-TOUCH)
            ================================================================ */}
         <section className="relative z-10 flex-1 min-h-0 flex flex-col">
           <div className="eink-bezel-outer">
-            <div className="eink-bezel-inner">{children}</div>
+            <div className="eink-bezel-inner">
+              {children}
+              <div className="eink-bezel-chin" aria-hidden="true">
+                <span>DOT-MATRIX LCD · 167 DPI</span>
+                <span>FOLIO-01 // NON-TOUCH</span>
+              </div>
+            </div>
             <div className="eink-bezel-sheen" aria-hidden="true" />
           </div>
         </section>
@@ -252,8 +415,8 @@ export const Chassis: React.FC<ChassisProps> = ({
            ================================================================ */}
         {isLandscapeFolio ? (
           /* iPad / Desktop Landscape — Two-Page Folio Console Deck */
-          <section className="relative z-10 shrink-0 grid grid-cols-[1fr_2px_1.15fr] gap-3 items-end hw-noselect">
-            {/* Left Console Wing: Roller + Odometer + Action Deck */}
+          <section className="relative z-10 shrink-0 grid grid-cols-[1.08fr_2px_1fr] gap-3 items-end hw-noselect">
+            {/* Left Console Wing: Roller + Odometer + D-Pad / Paddles / B-A Cluster */}
             <div className="flex flex-col gap-2">
               <div className="flex items-end gap-2.5">
                 <PageRoller
@@ -264,53 +427,7 @@ export const Chassis: React.FC<ChassisProps> = ({
                 />
                 <Odometer value={currentPage + 1} onClick={onOdometerClick} />
               </div>
-
-              <div className="grid grid-cols-[1fr_0.72fr_1fr] gap-2">
-                <div className="hw-paddle-well">
-                  <button
-                    id="hw-paddle-prev"
-                    type="button"
-                    className="hw-paddle"
-                    onClick={() => {
-                      audioEngine.unlock(false);
-                      audioEngine.playPaddle('prev');
-                      onPrevPage();
-                    }}
-                  >
-                    <span>◀</span>
-                    <span>PREV</span>
-                  </button>
-                </div>
-
-                <div className="hw-paddle-well">
-                  <button
-                    id="hw-btn-mark"
-                    type="button"
-                    className={`hw-mark-btn ${isBookmarked ? 'is-marked' : ''}`}
-                    onClick={onToggleMark}
-                    aria-pressed={isBookmarked}
-                  >
-                    <span>{isBookmarked ? '★' : '☆'}</span>
-                    <span>MARK</span>
-                  </button>
-                </div>
-
-                <div className="hw-paddle-well">
-                  <button
-                    id="hw-paddle-next"
-                    type="button"
-                    className="hw-paddle"
-                    onClick={() => {
-                      audioEngine.unlock(false);
-                      audioEngine.playPaddle('next');
-                      onNextPage();
-                    }}
-                  >
-                    <span>NEXT</span>
-                    <span>▶</span>
-                  </button>
-                </div>
-              </div>
+              {renderTactileActionCluster()}
             </div>
 
             {/* Vertical Machined Seam */}
@@ -327,7 +444,7 @@ export const Chassis: React.FC<ChassisProps> = ({
             <MiniKeyboard onKey={onKeyboardAction} compact />
           </section>
         ) : (
-          /* Portrait Phone / Tablet Handheld Deck */
+          /* Portrait Phone / iPad Handheld Deck */
           <section className="relative z-10 shrink-0 flex flex-col gap-1.5 hw-noselect">
             {/* Row 1: Horizontal Knurled Page Roller + Mechanical Odometer */}
             <div className="flex items-end gap-2">
@@ -340,53 +457,8 @@ export const Chassis: React.FC<ChassisProps> = ({
               <Odometer value={currentPage + 1} onClick={onOdometerClick} />
             </div>
 
-            {/* Row 2: Action Deck — PREV paddle, Backlit Amber MARK, NEXT paddle */}
-            <div className="grid grid-cols-[1fr_0.66fr_1fr] gap-2">
-              <div className="hw-paddle-well">
-                <button
-                  id="hw-paddle-prev"
-                  type="button"
-                  className="hw-paddle"
-                  onClick={() => {
-                    audioEngine.unlock(false);
-                    audioEngine.playPaddle('prev');
-                    onPrevPage();
-                  }}
-                >
-                  <span>◀</span>
-                  <span>PREV</span>
-                </button>
-              </div>
-
-              <div className="hw-paddle-well">
-                <button
-                  id="hw-btn-mark"
-                  type="button"
-                  className={`hw-mark-btn ${isBookmarked ? 'is-marked' : ''}`}
-                  onClick={onToggleMark}
-                  aria-pressed={isBookmarked}
-                >
-                  <span>{isBookmarked ? '★' : '☆'}</span>
-                  <span>MARK</span>
-                </button>
-              </div>
-
-              <div className="hw-paddle-well">
-                <button
-                  id="hw-paddle-next"
-                  type="button"
-                  className="hw-paddle"
-                  onClick={() => {
-                    audioEngine.unlock(false);
-                    audioEngine.playPaddle('next');
-                    onNextPage();
-                  }}
-                >
-                  <span>NEXT</span>
-                  <span>▶</span>
-                </button>
-              </div>
-            </div>
+            {/* Row 2: D-Pad + PREV/NEXT/MARK + B/A Menu Buttons */}
+            {renderTactileActionCluster()}
 
             {/* Row 3: Original-Kindle-Style Mini Chicklet Keyboard */}
             <MiniKeyboard onKey={onKeyboardAction} />

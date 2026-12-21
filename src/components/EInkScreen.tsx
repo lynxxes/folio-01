@@ -7,27 +7,33 @@ import {
 import { formatAuthorName } from '../services/GutenbergService';
 import { formatBytes } from '../services/StorageService';
 import {
-  AudioLevel,
   Book,
   BookmarkItem,
   FolioSettings,
   GutendexBook,
   LibTab,
-  MusicPreset,
   PageContent,
   ScreenMode,
   StoredBookMeta,
   SysTab,
 } from '../types/folio';
 
+export type ThemeSubTab = 'presets' | 'chassis' | 'screen';
+
 interface EInkScreenProps {
   mode: ScreenMode;
   libTab: LibTab;
   sysTab: SysTab;
+  themeSubTab: ThemeSubTab;
   isSleeping: boolean;
   flashNonce: number;
   settings: FolioSettings;
   isDualSpread: boolean;
+
+  // Hardware cursor indices (100% non-touch navigation)
+  libCursor: number;
+  sysCursor: number;
+  dossierAction: 'stream' | 'download';
 
   // Reading state
   activeBook: Book;
@@ -37,15 +43,14 @@ interface EInkScreenProps {
   onMeasureReadingArea: (width: number, height: number) => void;
   goToPageOpen: boolean;
   goToPageInput: string;
-  onCloseGoToPage: () => void;
-  onSubmitGoToPage: () => void;
 
   // Library state
-  onSelectLibTab: (tab: LibTab) => void;
   starterBooks: Book[];
   deviceBooks: StoredBookMeta[];
   bookmarks: BookmarkItem[];
   catalogQuery: string;
+  catalogCollectionLabel: string;
+  catalogLetter: string;
   catalogResults: GutendexBook[];
   catalogLoading: boolean;
   catalogError: string | null;
@@ -53,7 +58,6 @@ interface EInkScreenProps {
   catalogHasNext: boolean;
   catalogHasPrev: boolean;
   selectedCatalogBook: GutendexBook | null;
-  selectedListIndex: number;
   transferState: {
     active: boolean;
     label: string;
@@ -61,27 +65,8 @@ interface EInkScreenProps {
     detail: string;
   } | null;
 
-  onCatalogQueryChange: (q: string) => void;
-  onCatalogSearchSubmit: () => void;
-  onCatalogPageChange: (page: number) => void;
-  onSelectCatalogBook: (book: GutendexBook | null) => void;
-  onStreamCatalogBook: (book: GutendexBook) => void;
-  onDownloadCatalogBook: (book: GutendexBook) => void;
-  onOpenStarterBook: (book: Book) => void;
-  onOpenDeviceBook: (id: string) => void;
-  onDeleteDeviceBook: (id: string) => void;
-  onJumpToBookmark: (bm: BookmarkItem) => void;
-  onDeleteBookmark: (id: string) => void;
-  onImportEpubFile: (file: File) => void;
-  onReturnToReading: () => void;
-
-  // System state
-  onSelectSysTab: (tab: SysTab) => void;
-  onUpdateSettings: (partial: Partial<FolioSettings>) => void;
-  onRequestMotionPermission: () => void;
+  // Hardware telemetry
   motionStatus: string;
-  onTestStartup: () => void;
-  onWakeFromSleep: () => void;
 }
 
 const BookmarkRibbon: React.FC = () => (
@@ -112,7 +97,6 @@ const PageColumn: React.FC<{
   fontSize: number;
   lineHeight: number;
   contrast: FolioSettings['contrast'];
-  isRightPage?: boolean;
 }> = ({ page, fontSize, lineHeight, contrast }) => {
   if (!page) {
     return (
@@ -174,14 +158,60 @@ const PageColumn: React.FC<{
   );
 };
 
+/** Renders a retro LCD menu row controlled exclusively by hardware cursor */
+const RetroRow: React.FC<{
+  selected: boolean;
+  label: string;
+  sublabel?: string;
+  rightText?: string;
+  swatch?: React.ReactNode;
+}> = ({ selected, label, sublabel, rightText, swatch }) => {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (selected && rowRef.current) {
+      rowRef.current.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selected]);
+
+  return (
+    <div
+      ref={rowRef}
+      className={`px-2 py-1.5 border flex items-center justify-between gap-2 transition-colors ${
+        selected
+          ? 'border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
+          : 'border-[var(--screen-rule)] bg-transparent text-inherit'
+      }`}
+    >
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <span className="text-[10px] font-bold w-2.5 shrink-0">{selected ? '▶' : ' '}</span>
+        {swatch}
+        <div className="min-w-0 flex-1">
+          <div className="font-bold truncate text-[10.5px] leading-tight">{label}</div>
+          {sublabel && <div className="text-[8.5px] opacity-75 truncate mt-0.5">{sublabel}</div>}
+        </div>
+      </div>
+      {rightText && (
+        <span className="shrink-0 text-[9px] font-bold tracking-[0.08em] px-1.5 py-0.5 border border-current">
+          {rightText}
+        </span>
+      )}
+    </div>
+  );
+};
+
 export const EInkScreen: React.FC<EInkScreenProps> = ({
   mode,
   libTab,
   sysTab,
+  themeSubTab,
   isSleeping,
   flashNonce,
   settings,
   isDualSpread,
+  libCursor,
+  sysCursor,
+  dossierAction,
   activeBook,
   pages,
   currentPage,
@@ -189,13 +219,12 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   onMeasureReadingArea,
   goToPageOpen,
   goToPageInput,
-  onCloseGoToPage,
-  onSubmitGoToPage,
-  onSelectLibTab,
   starterBooks,
   deviceBooks,
   bookmarks,
   catalogQuery,
+  catalogCollectionLabel,
+  catalogLetter,
   catalogResults,
   catalogLoading,
   catalogError,
@@ -203,31 +232,10 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   catalogHasNext,
   catalogHasPrev,
   selectedCatalogBook,
-  selectedListIndex,
   transferState,
-  onCatalogQueryChange,
-  onCatalogSearchSubmit,
-  onCatalogPageChange,
-  onSelectCatalogBook,
-  onStreamCatalogBook,
-  onDownloadCatalogBook,
-  onOpenStarterBook,
-  onOpenDeviceBook,
-  onDeleteDeviceBook,
-  onJumpToBookmark,
-  onDeleteBookmark,
-  onImportEpubFile,
-  onReturnToReading,
-  onSelectSysTab,
-  onUpdateSettings,
-  onRequestMotionPermission,
   motionStatus,
-  onTestStartup,
-  onWakeFromSleep,
 }) => {
   const readingBoxRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [themeSubTab, setThemeSubTab] = useState<'presets' | 'chassis' | 'screen'>('presets');
   const [isFlashing, setIsFlashing] = useState(false);
 
   // Trigger authentic e-ink refresh ghost/flash animation on flashNonce bump
@@ -280,52 +288,44 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   const totalDeviceBytes = deviceBooks.reduce((acc, b) => acc + (b.byteSize || 0), 0);
 
   return (
-    <div id="folio-eink-panel" className="eink-panel">
-      {/* Authentic paper grain, CRT scanlines / DMG LCD dot matrix, and e-ink flash layers */}
+    <div id="folio-eink-panel" className="eink-panel" aria-live="polite">
+      {/* Authentic retro dot-matrix LCD cell grid, polarizer vignette, CRT/DMG FX, and flash */}
       <div className="eink-paper-texture" aria-hidden="true" />
       <div className="eink-stock-fx" aria-hidden="true" />
+      <div className="eink-lcd-vignette" aria-hidden="true" />
       <div
         className={`eink-refresh-overlay ${isFlashing ? 'is-flashing' : ''}`}
         aria-hidden="true"
-      />
-
-      {/* Hidden EPUB file input triggered strictly from LIB > IMPORT EPUB */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".epub,application/epub+zip"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onImportEpubFile(f);
-          e.target.value = '';
-        }}
       />
 
       {/* ==================================================================
           STANDBY / SLEEP SCREEN
          ================================================================== */}
       {isSleeping ? (
-        <div
-          onClick={onWakeFromSleep}
-          className="relative z-10 flex-1 flex flex-col items-center justify-between p-6 text-center cursor-pointer hw-noselect"
-        >
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-between p-5 text-center hw-noselect">
           <div className="w-full flex items-center justify-between font-mono text-[9px] tracking-[0.18em] opacity-65 border-b border-[var(--screen-rule)] pb-2">
             <span>FOLIO-01 // STANDBY</span>
-            <span>E-INK RETAINED</span>
+            <span>DISPLAY RETAINED</span>
           </div>
 
           <div className="flex flex-col items-center gap-3 my-auto">
-            <svg width="58" height="58" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <rect x="10" y="8" width="44" height="48" rx="2" />
-              <line x1="32" y1="8" x2="32" y2="56" />
-              <line x1="16" y1="18" x2="26" y2="18" />
-              <line x1="16" y1="24" x2="26" y2="24" />
-              <line x1="16" y1="30" x2="24" y2="30" />
-              <line x1="38" y1="18" x2="48" y2="18" />
-              <line x1="38" y1="24" x2="48" y2="24" />
-              <line x1="38" y1="30" x2="46" y2="30" />
-              <circle cx="32" cy="44" r="3" fill="currentColor" />
+            <svg
+              width="62"
+              height="62"
+              viewBox="0 0 64 64"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <rect x="8" y="10" width="48" height="44" rx="2" />
+              <line x1="32" y1="10" x2="32" y2="54" />
+              <line x1="14" y1="20" x2="26" y2="20" />
+              <line x1="14" y1="26" x2="26" y2="26" />
+              <line x1="14" y1="32" x2="24" y2="32" />
+              <line x1="38" y1="20" x2="50" y2="20" />
+              <line x1="38" y1="26" x2="50" y2="26" />
+              <line x1="38" y1="32" x2="48" y2="32" />
+              <path d="M 42 54 L 42 40 L 46 43 L 50 40 L 50 54" fill="currentColor" />
             </svg>
             <div style={{ fontFamily: 'var(--font-serif)' }} className="text-xl font-semibold">
               {activeBook.title}
@@ -333,18 +333,18 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
             <div className="font-mono text-[10px] tracking-[0.16em] opacity-70 uppercase">
               {activeBook.author}
             </div>
-            <div className="font-mono text-[10px] tracking-[0.14em] opacity-55 mt-1">
+            <div className="font-mono text-[10px] tracking-[0.14em] opacity-60 mt-1">
               P. {displayPageNum} / {displayTotalNum} · {clampedPct}%
             </div>
           </div>
 
-          <div className="w-full font-mono text-[9px] tracking-[0.2em] opacity-70 border-t border-[var(--screen-rule)] pt-2">
-            PRESS PWR OR TAP DISPLAY TO WAKE
+          <div className="w-full font-mono text-[9px] tracking-[0.18em] opacity-75 border-t border-[var(--screen-rule)] pt-2">
+            PRESS PWR OR ANY HARDWARE KEY TO WAKE
           </div>
         </div>
       ) : (
         /* ==================================================================
-           ACTIVE E-INK INTERFACE (READ / LIB / SYS)
+           ACTIVE NON-TOUCH LCD INTERFACE (READ / LIB / SYS)
            ================================================================== */
         <div className="relative z-10 flex-1 min-h-0 flex flex-col">
           {/* ---------------- MODE: READING ---------------- */}
@@ -354,22 +354,22 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
               {/* Top Reading Header */}
               <div
-                className={`shrink-0 flex items-center justify-between gap-2 pl-3.5 pt-2 pb-1.5 border-b border-[var(--screen-rule)] font-mono text-[9px] tracking-[0.12em] transition-[padding] duration-150 ${
+                className={`shrink-0 flex items-center justify-between gap-2 pl-3.5 pt-2 pb-1.5 border-b border-[var(--screen-ink)] font-mono text-[9px] tracking-[0.12em] transition-[padding] duration-150 ${
                   isCurrentBookmarked ? 'pr-10' : 'pr-3.5'
                 }`}
               >
-                <span className="truncate font-semibold uppercase">{activeBook.title}</span>
-                <div className="flex items-center gap-2 shrink-0 opacity-75">
+                <span className="truncate font-bold uppercase">{activeBook.title}</span>
+                <div className="flex items-center gap-2 shrink-0 opacity-80">
                   <span className="truncate max-w-[130px] sm:max-w-[220px]">
                     {leftPage?.chapterTitle}
                   </span>
-                  <span className="px-1 py-0.5 border border-[var(--screen-rule)] text-[8px]">
+                  <span className="px-1 py-0.5 border border-[var(--screen-ink)] text-[8px] font-bold">
                     {sourceLabel}
                   </span>
                 </div>
               </div>
 
-              {/* Zero-Scroll Reading Canvas (Measured dynamically via ResizeObserver) */}
+              {/* Zero-Scroll Reading Canvas */}
               <div
                 className="flex-1 min-h-0 flex flex-col overflow-hidden"
                 style={{
@@ -394,57 +394,42 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         fontSize={settings.fontSize}
                         lineHeight={settings.lineHeight}
                         contrast={settings.contrast}
-                        isRightPage
                       />
                     </>
                   )}
                 </div>
               </div>
 
-              {/* Quick Go-To-Page Overlay strictly inside the e-ink display */}
+              {/* Quick Go-To-Page Overlay */}
               {goToPageOpen && (
-                <div className="absolute inset-x-4 bottom-9 z-20 p-2.5 border border-[var(--screen-ink)] bg-[var(--screen-bg)] shadow-md flex items-center justify-between gap-2 font-mono text-[11px]">
+                <div className="absolute inset-x-4 bottom-9 z-20 p-2.5 border-2 border-[var(--screen-ink)] bg-[var(--screen-bg)] flex items-center justify-between gap-2 font-mono text-[10.5px]">
                   <span className="tracking-[0.12em]">
-                    JUMP TO PAGE (1–{totalPages}):{' '}
+                    JUMP PAGE (1–{totalPages}):{' '}
                     <strong className="px-1.5 py-0.5 bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]">
-                      {goToPageInput || '_'}
+                      {goToPageInput}
+                      <span className="hw-cursor-blink" />
                     </strong>
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onSubmitGoToPage}
-                      className="px-2 py-0.5 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] text-[10px] cursor-pointer"
-                    >
-                      GO [RET]
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onCloseGoToPage}
-                      className="px-1.5 py-0.5 border border-[var(--screen-rule)] text-[10px] cursor-pointer"
-                    >
-                      ESC
-                    </button>
-                  </div>
+                  <span className="text-[9px] opacity-80">[A] GO · [B] CANCEL</span>
                 </div>
               )}
 
-              {/* Bottom Reading Footer & Hairline Progress Bar */}
+              {/* Bottom Reading Footer */}
               <div className="shrink-0 px-3.5 pb-2 pt-1 flex flex-col gap-1 font-mono text-[9px] tracking-[0.14em]">
-                <div className="w-full h-[2px] bg-[var(--screen-rule)] overflow-hidden">
+                <div className="w-full h-[3px] border border-[var(--screen-ink)] p-[0.5px] overflow-hidden">
                   <div
                     className="h-full bg-[var(--screen-ink)] transition-all duration-150"
                     style={{ width: `${clampedPct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between opacity-80">
+                <div className="flex items-center justify-between opacity-85">
                   <span>
                     {isDualSpread && rightPage
                       ? `P. ${displayPageNum}–${String(currentPage + 2).padStart(3, '0')} / ${displayTotalNum}`
                       : `P. ${displayPageNum} / ${displayTotalNum}`}
                   </span>
                   <span className="flex items-center gap-2">
-                    {settings.musicEnabled && <span title="Ambient reading music active">♪ AMBIENT</span>}
+                    {settings.musicEnabled && <span>♪ AMBIENT</span>}
                     {isCurrentBookmarked && <span>★ MARKED</span>}
                     <span>{clampedPct}%</span>
                   </span>
@@ -453,71 +438,230 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
             </div>
           )}
 
-          {/* ---------------- MODE: LIBRARY (LIB) ---------------- */}
+          {/* ---------------- MODE: LIBRARY (LIB) — 100% HARDWARE DRIVEN ---------------- */}
           {mode === 'lib' && (
             <div className="flex-1 min-h-0 flex flex-col font-mono">
-              {/* Top E-Ink Menu Bar */}
               <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-[var(--screen-ink)] bg-[var(--screen-bg-2)]">
                 <span className="text-[10px] font-bold tracking-[0.16em]">LIB // ARCHIVE</span>
-                <button
-                  type="button"
-                  onClick={onReturnToReading}
-                  className="text-[9px] tracking-[0.12em] px-1.5 py-0.5 border border-[var(--screen-ink)] cursor-pointer bg-transparent text-inherit"
-                >
-                  RESUME READING ✕
-                </button>
+                <span className="text-[8.5px] tracking-[0.12em] opacity-80">
+                  [B] OR [LIB] TO RESUME
+                </span>
               </div>
 
-              {/* Sub-Navigation Tabs */}
-              <div className="shrink-0 flex items-center border-b border-[var(--screen-rule)] text-[9px] tracking-[0.1em] overflow-x-auto">
+              {/* Hardware Tab Bar (switched via PREV/NEXT paddles) */}
+              <div className="shrink-0 flex items-center border-b border-[var(--screen-ink)] text-[8.5px] tracking-[0.08em]">
                 {(
                   [
-                    ['on-device', `ON DEVICE (${deviceBooks.length})`],
-                    ['starter', 'STARTER'],
                     ['catalog', 'GUTENBERG'],
-                    ['bookmarks', `MARKS (${bookmarks.length})`],
-                    ['import', 'IMPORT EPUB'],
+                    ['on-device', `DEVICE(${deviceBooks.length})`],
+                    ['starter', 'STARTER'],
+                    ['bookmarks', `MARKS(${bookmarks.length})`],
+                    ['import', 'EPUB'],
                   ] as [LibTab, string][]
                 ).map(([tab, label]) => (
-                  <button
+                  <div
                     key={tab}
                     id={`lib-tab-${tab}`}
-                    type="button"
-                    onClick={() => onSelectLibTab(tab)}
-                    className={`px-2.5 py-1.5 border-r border-[var(--screen-rule)] cursor-pointer whitespace-nowrap transition-colors ${
+                    className={`flex-1 text-center py-1.5 border-r last:border-r-0 border-[var(--screen-rule)] whitespace-nowrap ${
                       libTab === tab
                         ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                        : 'bg-transparent text-inherit opacity-80 hover:opacity-100'
+                        : 'bg-transparent text-inherit opacity-75'
                     }`}
                   >
                     {label}
-                  </button>
+                  </div>
                 ))}
               </div>
 
-              {/* Inline Transfer / Download / EPUB Progress Banner */}
+              {/* Transfer / Download / EPUB Progress Bar */}
               {transferState?.active && (
                 <div className="shrink-0 px-3 py-2 border-b border-[var(--screen-ink)] bg-[var(--screen-bg-2)] flex flex-col gap-1">
                   <div className="flex items-center justify-between text-[10px] font-bold tracking-[0.12em]">
                     <span>{transferState.label}</span>
                     <span>{transferState.percent}%</span>
                   </div>
-                  <div className="w-full h-2 border border-[var(--screen-ink)] p-[1px]">
+                  <div className="w-full h-2.5 border border-[var(--screen-ink)] p-[1px]">
                     <div
                       className="h-full bg-[var(--screen-ink)] transition-all duration-150"
                       style={{ width: `${transferState.percent}%` }}
                     />
                   </div>
-                  <div className="text-[9px] opacity-75">{transferState.detail}</div>
+                  <div className="text-[9px] opacity-80 truncate">{transferState.detail}</div>
                 </div>
               )}
 
-              {/* Tab Content Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto eink-scroll p-3 text-[11px]">
-                {/* TAB 1: ON DEVICE (IndexedDB) */}
+              {/* Tab Body */}
+              <div className="flex-1 min-h-0 overflow-hidden p-2.5 text-[10.5px] flex flex-col gap-1.5">
+                {/* TAB 1: LIVE GUTENBERG CATALOG WITH COLLECTIONS & A–Z BROWSE */}
+                {libTab === 'catalog' && (
+                  <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                    {/* Non-touch Hardware Search Readout */}
+                    <div
+                      id="catalog-search-readout"
+                      className="shrink-0 flex items-center justify-between gap-2 border border-[var(--screen-ink)] px-2 py-1 bg-[var(--screen-bg)]"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1 text-[9.5px]">
+                        <span className="font-bold">FIND&gt;</span>
+                        <span className="truncate font-bold">
+                          {catalogQuery ? (
+                            catalogQuery
+                          ) : (
+                            <span className="opacity-55 font-normal">
+                              TYPE ON KEYBOARD OR BROWSE BELOW
+                            </span>
+                          )}
+                          <span className="hw-cursor-blink ml-0.5" />
+                        </span>
+                      </div>
+                      <span className="text-[8px] opacity-75 shrink-0">P.{catalogPage}</span>
+                    </div>
+
+                    {selectedCatalogBook ? (
+                      /* Hardware Book Dossier: DOWNLOAD vs STREAM */
+                      <div className="border-2 border-[var(--screen-ink)] p-2.5 flex flex-col gap-2 bg-[var(--screen-bg-2)]">
+                        <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
+                          <span>GUTENBERG // ID #{selectedCatalogBook.id}</span>
+                          <span>[B] BACK TO LIST</span>
+                        </div>
+                        <div
+                          className="text-[15px] font-bold leading-snug"
+                          style={{ fontFamily: 'var(--font-serif)' }}
+                        >
+                          {selectedCatalogBook.title}
+                        </div>
+                        <div className="text-[9.5px] opacity-85">
+                          {selectedCatalogBook.authors
+                            .map((a) => formatAuthorName(a.name))
+                            .join(', ') || 'Unknown Author'}
+                        </div>
+                        <div className="text-[8.5px] opacity-75 border-y border-[var(--screen-rule)] py-1 flex flex-wrap gap-x-3">
+                          <span>
+                            LANG: {(selectedCatalogBook.languages?.[0] || 'EN').toUpperCase()}
+                          </span>
+                          <span>DL: {selectedCatalogBook.download_count.toLocaleString()}</span>
+                          {selectedCatalogBook.subjects?.[0] && (
+                            <span className="truncate max-w-full">
+                              SHELF: {selectedCatalogBook.subjects[0]}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-0.5">
+                          <div
+                            id="dossier-opt-download"
+                            className={`p-2 border border-[var(--screen-ink)] flex flex-col items-center gap-0.5 ${
+                              dossierAction === 'download'
+                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
+                                : 'bg-transparent text-inherit opacity-75'
+                            }`}
+                          >
+                            <span className="text-[10px] font-bold tracking-[0.12em]">
+                              {dossierAction === 'download' ? '▶ [ DOWNLOAD ]' : '[ DOWNLOAD ]'}
+                            </span>
+                            <span className="text-[8px]">SAVE OFFLINE (INDEXEDDB)</span>
+                          </div>
+                          <div
+                            id="dossier-opt-stream"
+                            className={`p-2 border border-[var(--screen-ink)] flex flex-col items-center gap-0.5 ${
+                              dossierAction === 'stream'
+                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
+                                : 'bg-transparent text-inherit opacity-75'
+                            }`}
+                          >
+                            <span className="text-[10px] font-bold tracking-[0.12em]">
+                              {dossierAction === 'stream' ? '▶ [ STREAM ]' : '[ STREAM ]'}
+                            </span>
+                            <span className="text-[8px]">READ IN RAM · 0 KB</span>
+                          </div>
+                        </div>
+                        <div className="text-center text-[8.5px] opacity-80">
+                          USE D-PAD ◀▶ TO CHOOSE · PRESS [A] TO START
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
+                        {/* Row 0: Collection Selector */}
+                        <RetroRow
+                          selected={libCursor === 0}
+                          label="COLLECTION"
+                          sublabel="Use D-Pad ◀ ▶ to browse Gutenberg shelves"
+                          rightText={`◀ ${catalogCollectionLabel} ▶`}
+                        />
+
+                        {/* Row 1: A–Z Letter Selector */}
+                        <RetroRow
+                          selected={libCursor === 1}
+                          label="BROWSE BY LETTER (A–Z)"
+                          sublabel="Use D-Pad ◀ ▶ to jump alphabetically"
+                          rightText={`◀ ${catalogLetter === 'ALL' ? 'ALL A–Z' : `LETTER "${catalogLetter}"`} ▶`}
+                        />
+
+                        {catalogLoading && catalogResults.length === 0 && (
+                          <div className="py-4 text-center text-[10px] tracking-[0.16em] opacity-80">
+                            LOADING GUTENBERG SHELF...
+                          </div>
+                        )}
+                        {catalogLoading && catalogResults.length > 0 && (
+                          <div className="px-2 py-0.5 text-[8px] tracking-[0.14em] opacity-70 flex items-center justify-between border-b border-[var(--screen-rule)]">
+                            <span>SYNCING LIVE GUTENDEX ARCHIVE...</span>
+                            <span>{catalogResults.length} READY</span>
+                          </div>
+                        )}
+                        {catalogError && !catalogLoading && (
+                          <div className="p-2 border border-[var(--screen-ink)] text-[9.5px]">
+                            <div className="font-bold">CATALOG NOTICE</div>
+                            <div className="opacity-80 mt-0.5">{catalogError}</div>
+                          </div>
+                        )}
+                        {!catalogLoading && !catalogError && catalogResults.length === 0 && (
+                          <div className="py-4 text-center text-[10px] opacity-80">
+                            NO VOLUMES MATCHED — TRY ANOTHER LETTER OR SHELF
+                          </div>
+                        )}
+                        {catalogResults.map((item, idx) => {
+                            const rowIdx = idx + 2;
+                            const isSaved = deviceBooks.some((d) => d.gutenbergId === item.id);
+                            return (
+                              <RetroRow
+                                key={item.id}
+                                selected={rowIdx === libCursor}
+                                label={item.title}
+                                sublabel={`${item.authors.map((a) => formatAuthorName(a.name)).join(', ') || 'Unknown'} · #${item.id}`}
+                                rightText={
+                                  isSaved
+                                    ? 'SAVED'
+                                    : rowIdx === libCursor
+                                      ? 'A: DL/STREAM'
+                                      : 'DL'
+                                }
+                              />
+                            );
+                          })}
+                        {!catalogLoading &&
+                          catalogResults.length > 0 &&
+                          (catalogHasPrev || catalogHasNext) && (
+                            <RetroRow
+                              selected={libCursor === catalogResults.length + 2}
+                              label={`CATALOG PAGE ${catalogPage}`}
+                              sublabel="Use D-Pad ◀ / ▶ or [A] for more volumes"
+                              rightText={
+                                catalogHasNext
+                                  ? 'NEXT PAGE ▶'
+                                  : catalogHasPrev
+                                    ? '◀ PREV PAGE'
+                                    : ''
+                              }
+                            />
+                          )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 2: ON DEVICE */}
                 {libTab === 'on-device' && (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between text-[9px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
+                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>INDEXEDDB OFFLINE VAULT</span>
                       <span>
                         {deviceBooks.length} VOLS · {formatBytes(totalDeviceBytes)}
@@ -525,350 +669,74 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     </div>
 
                     {deviceBooks.length === 0 ? (
-                      <div className="py-6 text-center flex flex-col items-center gap-2 opacity-80">
+                      <div className="my-auto py-6 text-center flex flex-col items-center gap-2 opacity-85">
                         <div className="text-[11px] font-bold tracking-[0.12em]">
-                          NO OFFLINE VOLUMES STORED YET
+                          NO DOWNLOADED VOLUMES YET
                         </div>
-                        <div className="text-[10px] max-w-[280px] leading-relaxed">
-                          Download any book from the live GUTENBERG catalog or import a local .EPUB
-                          file to read offline forever.
-                        </div>
-                        <div className="flex gap-2 mt-1">
-                          <button
-                            type="button"
-                            onClick={() => onSelectLibTab('catalog')}
-                            className="px-2.5 py-1 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] text-[10px] cursor-pointer"
-                          >
-                            BROWSE GUTENBERG
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSelectLibTab('import')}
-                            className="px-2.5 py-1 border border-[var(--screen-ink)] text-[10px] cursor-pointer bg-transparent text-inherit"
-                          >
-                            IMPORT EPUB
-                          </button>
+                        <div className="text-[9.5px] max-w-[300px] leading-relaxed">
+                          Press [PREV ◀] to open GUTENBERG, pick any collection or A–Z letter, and
+                          press [A] or [MARK] to download books offline.
                         </div>
                       </div>
                     ) : (
-                      deviceBooks.map((item, idx) => {
-                        const isSelected = idx === selectedListIndex;
-                        const isActive = activeBook.id === item.id;
-                        return (
-                          <div
-                            key={item.id}
-                            className={`p-2 border flex items-center justify-between gap-2 ${
-                              isSelected
-                                ? 'border-[var(--screen-ink)] bg-[var(--screen-bg-2)]'
-                                : 'border-[var(--screen-rule)]'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => onOpenDeviceBook(item.id)}
-                              className="flex-1 min-w-0 text-left bg-transparent border-0 text-inherit cursor-pointer p-0"
-                            >
-                              <div className="font-bold truncate flex items-center gap-1.5">
-                                {isActive && <span>▶</span>}
-                                <span>{item.title}</span>
-                              </div>
-                              <div className="text-[9px] opacity-75 truncate mt-0.5">
-                                {item.author} · {item.source === 'epub' ? 'EPUB' : 'GUTENBERG'} ·{' '}
-                                {formatBytes(item.byteSize)}
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteDeviceBook(item.id)}
-                              className="shrink-0 px-2 py-1 border border-[var(--screen-rule)] text-[9px] cursor-pointer bg-transparent text-inherit hover:bg-[var(--screen-sel-bg)] hover:text-[var(--screen-sel-ink)]"
-                              title="Offload from IndexedDB"
-                            >
-                              OFFLOAD
-                            </button>
-                          </div>
-                        );
-                      })
+                      deviceBooks.map((item, idx) => (
+                        <RetroRow
+                          key={item.id}
+                          selected={idx === libCursor}
+                          label={`${activeBook.id === item.id ? '● ' : ''}${item.title}`}
+                          sublabel={`${item.author} · ${item.source === 'epub' ? 'EPUB' : 'GUTENBERG'} · ${formatBytes(item.byteSize)}`}
+                          rightText={idx === libCursor ? 'A OPEN · MARK DEL' : 'SAVED'}
+                        />
+                      ))
                     )}
                   </div>
                 )}
 
-                {/* TAB 2: STARTER SHELF */}
+                {/* TAB 3: STARTER SHELF */}
                 {libTab === 'starter' && (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between text-[9px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
+                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>FACTORY BUNDLED OFFLINE SHELF</span>
                       <span>4 VOLS · READY OFFLINE</span>
                     </div>
-                    {starterBooks.map((book, idx) => {
-                      const isActive = activeBook.id === book.id;
-                      const isSelected = idx === selectedListIndex;
-                      return (
-                        <div
-                          key={book.id}
-                          className={`p-2 border flex items-center justify-between gap-2 ${
-                            isSelected
-                              ? 'border-[var(--screen-ink)] bg-[var(--screen-bg-2)]'
-                              : 'border-[var(--screen-rule)]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onOpenStarterBook(book)}
-                            className="flex-1 min-w-0 text-left bg-transparent border-0 text-inherit cursor-pointer p-0"
-                          >
-                            <div className="font-bold truncate flex items-center gap-1.5">
-                              {isActive && <span>▶</span>}
-                              <span>{book.title}</span>
-                            </div>
-                            <div className="text-[9px] opacity-75 mt-0.5">
-                              {book.author} · {book.year} · {book.chapters.length} CHAPTERS
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenStarterBook(book)}
-                            className={`shrink-0 px-2 py-1 border border-[var(--screen-ink)] text-[9px] cursor-pointer ${
-                              isActive
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {isActive ? 'READING' : 'OPEN'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* TAB 3: LIVE GUTENBERG CATALOG (Gutendex) */}
-                {libTab === 'catalog' && (
-                  <div className="flex flex-col gap-2">
-                    {/* Search Input (wired to hardware chicklet keyboard & physical keyboard) */}
-                    <div className="flex items-center gap-1.5 border border-[var(--screen-ink)] p-1 bg-[var(--screen-bg)]">
-                      <span className="text-[10px] font-bold pl-1">⌕</span>
-                      <input
-                        id="catalog-search-input"
-                        type="text"
-                        value={catalogQuery}
-                        onChange={(e) => onCatalogQueryChange(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') onCatalogSearchSubmit();
-                        }}
-                        placeholder="TYPE ON CHICKLET KEYBOARD TO SEARCH..."
-                        className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[10px] font-mono text-inherit placeholder:opacity-50"
+                    {starterBooks.map((book, idx) => (
+                      <RetroRow
+                        key={book.id}
+                        selected={idx === libCursor}
+                        label={`${activeBook.id === book.id ? '● ' : ''}${book.title}`}
+                        sublabel={`${book.author} · ${book.year} · ${book.chapters.length} CHAPTERS`}
+                        rightText={
+                          activeBook.id === book.id
+                            ? 'ACTIVE'
+                            : idx === libCursor
+                              ? 'A: OPEN'
+                              : 'READY'
+                        }
                       />
-                      {catalogQuery && (
-                        <button
-                          type="button"
-                          onClick={() => onCatalogQueryChange('')}
-                          className="px-1 text-[9px] opacity-70 bg-transparent border-0 text-inherit cursor-pointer"
-                        >
-                          CLR
-                        </button>
-                      )}
-                      <button
-                        id="catalog-search-go"
-                        type="button"
-                        onClick={onCatalogSearchSubmit}
-                        className="px-2 py-0.5 bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] text-[9px] font-bold border-0 cursor-pointer"
-                      >
-                        SEARCH
-                      </button>
-                    </div>
-
-                    {/* Selected Book Dossier View: STREAM vs DOWNLOAD */}
-                    {selectedCatalogBook ? (
-                      <div className="border border-[var(--screen-ink)] p-2.5 flex flex-col gap-2 bg-[var(--screen-bg-2)]">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-[9px] opacity-70">
-                              GUTENBERG ARCHIVE // ID #{selectedCatalogBook.id}
-                            </div>
-                            <div
-                              className="text-[15px] font-bold leading-snug mt-0.5"
-                              style={{ fontFamily: 'var(--font-serif)' }}
-                            >
-                              {selectedCatalogBook.title}
-                            </div>
-                            <div className="text-[10px] opacity-80 mt-0.5">
-                              {selectedCatalogBook.authors
-                                .map((a) => formatAuthorName(a.name))
-                                .join(', ') || 'Unknown Author'}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onSelectCatalogBook(null)}
-                            className="px-1.5 py-0.5 border border-[var(--screen-rule)] text-[9px] cursor-pointer bg-transparent text-inherit"
-                          >
-                            ◀ BACK
-                          </button>
-                        </div>
-
-                        <div className="text-[9px] opacity-75 border-y border-[var(--screen-rule)] py-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                          <span>LANG: {(selectedCatalogBook.languages?.[0] || 'EN').toUpperCase()}</span>
-                          <span>DL: {selectedCatalogBook.download_count.toLocaleString()}</span>
-                          {selectedCatalogBook.subjects?.[0] && (
-                            <span className="truncate max-w-full">
-                              SUBJ: {selectedCatalogBook.subjects[0]}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 pt-1">
-                          <button
-                            id="btn-gutenberg-stream"
-                            type="button"
-                            disabled={transferState?.active}
-                            onClick={() => onStreamCatalogBook(selectedCatalogBook)}
-                            className="p-2 border border-[var(--screen-ink)] bg-transparent text-inherit cursor-pointer flex flex-col items-center gap-0.5 hover:bg-[var(--screen-sel-bg)] hover:text-[var(--screen-sel-ink)] disabled:opacity-40"
-                          >
-                            <span className="text-[10px] font-bold tracking-[0.14em]">
-                              [ STREAM ]
-                            </span>
-                            <span className="text-[8px] opacity-75">READ IN RAM · 0 KB DISK</span>
-                          </button>
-
-                          <button
-                            id="btn-gutenberg-download"
-                            type="button"
-                            disabled={transferState?.active}
-                            onClick={() => onDownloadCatalogBook(selectedCatalogBook)}
-                            className="p-2 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] cursor-pointer flex flex-col items-center gap-0.5 disabled:opacity-40"
-                          >
-                            <span className="text-[10px] font-bold tracking-[0.14em]">
-                              [ DOWNLOAD ]
-                            </span>
-                            <span className="text-[8px] opacity-85">SAVE TO INDEXEDDB OFFLINE</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Catalog Results List */
-                      <>
-                        {catalogLoading && (
-                          <div className="py-5 text-center text-[10px] tracking-[0.16em] opacity-75">
-                            QUERYING GUTENDEX ARCHIVE...
-                          </div>
-                        )}
-
-                        {catalogError && !catalogLoading && (
-                          <div className="p-2.5 border border-[var(--screen-ink)] text-[10px]">
-                            <div className="font-bold">CATALOG LINK INTERRUPTED</div>
-                            <div className="opacity-80 mt-0.5">{catalogError}</div>
-                            <div className="opacity-70 mt-1 text-[9px]">
-                              Offline? Switch to STARTER or ON DEVICE tabs.
-                            </div>
-                          </div>
-                        )}
-
-                        {!catalogLoading && !catalogError && catalogResults.length === 0 && (
-                          <div className="py-5 text-center text-[10px] opacity-75">
-                            NO VOLUMES MATCHED "{catalogQuery}"
-                          </div>
-                        )}
-
-                        {!catalogLoading &&
-                          catalogResults.map((item, idx) => {
-                            const isSelected = idx === selectedListIndex;
-                            const isDownloaded = deviceBooks.some(
-                              (d) => d.gutenbergId === item.id
-                            );
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => onSelectCatalogBook(item)}
-                                className={`w-full text-left p-2 border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                  isSelected
-                                    ? 'border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
-                                    : 'border-[var(--screen-rule)] bg-transparent text-inherit hover:bg-[var(--screen-bg-2)]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="font-bold truncate text-[11px]">{item.title}</div>
-                                  <div className="text-[9px] opacity-75 truncate">
-                                    {item.authors
-                                      .map((a) => formatAuthorName(a.name))
-                                      .join(', ') || 'Unknown'}{' '}
-                                    · #{item.id}
-                                  </div>
-                                </div>
-                                <span className="shrink-0 text-[8px] px-1.5 py-0.5 border border-current">
-                                  {isDownloaded ? 'SAVED' : 'SELECT ▶'}
-                                </span>
-                              </button>
-                            );
-                          })}
-
-                        {!catalogLoading && catalogResults.length > 0 && (
-                          <div className="flex items-center justify-between pt-1 text-[9px]">
-                            <button
-                              type="button"
-                              disabled={!catalogHasPrev}
-                              onClick={() => onCatalogPageChange(catalogPage - 1)}
-                              className="px-2 py-1 border border-[var(--screen-rule)] disabled:opacity-35 cursor-pointer bg-transparent text-inherit"
-                            >
-                              ◀ PREV PAGE
-                            </button>
-                            <span>CATALOG P.{catalogPage}</span>
-                            <button
-                              type="button"
-                              disabled={!catalogHasNext}
-                              onClick={() => onCatalogPageChange(catalogPage + 1)}
-                              className="px-2 py-1 border border-[var(--screen-rule)] disabled:opacity-35 cursor-pointer bg-transparent text-inherit"
-                            >
-                              NEXT PAGE ▶
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    )}
+                    ))}
                   </div>
                 )}
 
                 {/* TAB 4: BOOKMARKS */}
                 {libTab === 'bookmarks' && (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between text-[9px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
+                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>RIBBON BOOKMARKS</span>
-                      <span>PRESS HARDWARE MARK KEY</span>
+                      <span>[A] JUMP · [MARK] DELETE</span>
                     </div>
                     {bookmarks.length === 0 ? (
-                      <div className="py-6 text-center text-[10px] opacity-75">
-                        NO BOOKMARKS YET. PRESS THE AMBER MARK BUTTON WHILE READING.
+                      <div className="my-auto py-6 text-center text-[10px] opacity-80">
+                        NO BOOKMARKS YET. PRESS THE AMBER [MARK] KEY WHILE READING.
                       </div>
                     ) : (
-                      bookmarks.map((bm) => (
-                        <div
+                      bookmarks.map((bm, idx) => (
+                        <RetroRow
                           key={bm.id}
-                          className="p-2 border border-[var(--screen-rule)] flex items-start justify-between gap-2"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onJumpToBookmark(bm)}
-                            className="flex-1 min-w-0 text-left bg-transparent border-0 text-inherit cursor-pointer p-0"
-                          >
-                            <div className="font-bold truncate text-[10px]">
-                              ★ {bm.bookTitle} · P.{String(bm.pageIndex + 1).padStart(3, '0')}
-                            </div>
-                            <div className="text-[9px] opacity-70 truncate">{bm.chapterTitle}</div>
-                            <div
-                              className="text-[11px] opacity-85 line-clamp-2 mt-0.5 italic"
-                              style={{ fontFamily: 'var(--font-serif)' }}
-                            >
-                              “{bm.excerpt}”
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteBookmark(bm.id)}
-                            className="shrink-0 px-1.5 py-0.5 border border-[var(--screen-rule)] text-[9px] cursor-pointer bg-transparent text-inherit"
-                          >
-                            ✕
-                          </button>
-                        </div>
+                          selected={idx === libCursor}
+                          label={`★ ${bm.bookTitle} · P.${String(bm.pageIndex + 1).padStart(3, '0')}`}
+                          sublabel={`${bm.chapterTitle} — “${bm.excerpt}”`}
+                          rightText={idx === libCursor ? 'A: GO' : 'MARKED'}
+                        />
                       ))
                     )}
                   </div>
@@ -876,50 +744,45 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
                 {/* TAB 5: IMPORT LOCAL EPUB */}
                 {libTab === 'import' && (
-                  <div className="flex flex-col items-center justify-center text-center gap-3 py-4 px-2">
-                    <div className="border border-dashed border-[var(--screen-ink)] p-4 w-full max-w-[340px] flex flex-col items-center gap-2">
+                  <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 px-2">
+                    <div className="border-2 border-dashed border-[var(--screen-ink)] p-4 w-full max-w-[360px] flex flex-col items-center gap-2">
                       <div className="text-[11px] font-bold tracking-[0.16em]">
                         LOCAL .EPUB INGESTION BAY
                       </div>
-                      <p className="m-0 text-[10px] opacity-80 leading-relaxed">
-                        Unpacks DRM-free EPUB archives locally in-browser using JSZip + DOMParser,
-                        paginates cleanly to your e-ink metrics, and stores persistently in
-                        IndexedDB for offline reading.
+                      <p className="m-0 text-[9.5px] opacity-80 leading-relaxed">
+                        Unpacks DRM-free EPUB archives locally via JSZip + DOMParser and saves them
+                        persistently in IndexedDB for offline reading.
                       </p>
-                      <button
-                        id="btn-trigger-epub-import"
-                        type="button"
-                        disabled={transferState?.active}
-                        onClick={() => fileInputRef.current?.click()}
-                        className="mt-1 px-4 py-2 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] text-[10px] font-bold tracking-[0.14em] cursor-pointer disabled:opacity-45"
-                      >
-                        [ SELECT .EPUB FILE ]
-                      </button>
+                      <div className="mt-1 px-4 py-2 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] text-[10px] font-bold tracking-[0.14em]">
+                        ▶ PRESS [A] TO SELECT .EPUB FILE
+                      </div>
                     </div>
-                    <div className="text-[9px] opacity-65">
+                    <div className="text-[8.5px] opacity-70">
                       ZERO CLOUD UPLOADS · 100% PRIVATE CLIENT-SIDE PARSING
                     </div>
                   </div>
                 )}
               </div>
+
+              {/* Hardware Control Legend Footer */}
+              <div className="shrink-0 px-2 py-1 border-t border-[var(--screen-ink)] bg-[var(--screen-bg-2)] text-[7.5px] sm:text-[8.5px] tracking-[0.06em] flex items-center justify-between gap-1 whitespace-nowrap">
+                <span>D-PAD MOVE · A OK · B BACK</span>
+                <span>PREV/NEXT TABS · MARK DL</span>
+              </div>
             </div>
           )}
 
-          {/* ---------------- MODE: SYSTEM (SYS) ---------------- */}
+          {/* ---------------- MODE: SYSTEM (SYS) — 100% HARDWARE DRIVEN ---------------- */}
           {mode === 'sys' && (
             <div className="flex-1 min-h-0 flex flex-col font-mono">
               <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-[var(--screen-ink)] bg-[var(--screen-bg-2)]">
                 <span className="text-[10px] font-bold tracking-[0.16em]">SYS // HARDWARE</span>
-                <button
-                  type="button"
-                  onClick={onReturnToReading}
-                  className="text-[9px] tracking-[0.12em] px-1.5 py-0.5 border border-[var(--screen-ink)] cursor-pointer bg-transparent text-inherit"
-                >
-                  CLOSE ✕
-                </button>
+                <span className="text-[8.5px] tracking-[0.12em] opacity-80">
+                  PRESS [B] OR [SYS] TO CLOSE
+                </span>
               </div>
 
-              <div className="shrink-0 flex items-center border-b border-[var(--screen-rule)] text-[9px] tracking-[0.12em]">
+              <div className="shrink-0 flex items-center border-b border-[var(--screen-ink)] text-[9px] tracking-[0.12em]">
                 {(
                   [
                     ['display', 'DISPLAY'],
@@ -928,163 +791,67 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     ['hardware', 'HARDWARE'],
                   ] as [SysTab, string][]
                 ).map(([tab, label]) => (
-                  <button
+                  <div
                     key={tab}
                     id={`sys-tab-${tab}`}
-                    type="button"
-                    onClick={() => onSelectSysTab(tab)}
-                    className={`flex-1 py-1.5 border-r last:border-r-0 border-[var(--screen-rule)] cursor-pointer ${
+                    className={`flex-1 text-center py-1.5 border-r last:border-r-0 border-[var(--screen-rule)] ${
                       sysTab === tab
                         ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                        : 'bg-transparent text-inherit opacity-80'
+                        : 'bg-transparent text-inherit opacity-75'
                     }`}
                   >
                     {label}
-                  </button>
+                  </div>
                 ))}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto eink-scroll p-3 text-[10px]">
-                {/* SYS > DISPLAY */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-1.5">
+                {/* SYS > DISPLAY (6 rows) */}
                 {sysTab === 'display' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>FONT SIZE</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({ fontSize: Math.max(13, settings.fontSize - 1) })
-                          }
-                          className="px-2 py-0.5 border border-[var(--screen-ink)] cursor-pointer bg-transparent text-inherit"
-                        >
-                          −
-                        </button>
-                        <span className="w-10 text-center font-bold">{settings.fontSize}PX</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({ fontSize: Math.min(24, settings.fontSize + 1) })
-                          }
-                          className="px-2 py-0.5 border border-[var(--screen-ink)] cursor-pointer bg-transparent text-inherit"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>LINE HEIGHT</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({
-                              lineHeight: Number(Math.max(1.3, settings.lineHeight - 0.08).toFixed(2)),
-                            })
-                          }
-                          className="px-2 py-0.5 border border-[var(--screen-ink)] cursor-pointer bg-transparent text-inherit"
-                        >
-                          −
-                        </button>
-                        <span className="w-10 text-center font-bold">
-                          {settings.lineHeight.toFixed(2)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({
-                              lineHeight: Number(Math.min(1.9, settings.lineHeight + 0.08).toFixed(2)),
-                            })
-                          }
-                          className="px-2 py-0.5 border border-[var(--screen-ink)] cursor-pointer bg-transparent text-inherit"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>PAGE MARGINS</span>
-                      <div className="flex gap-1">
-                        {(['tight', 'normal', 'wide'] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => onUpdateSettings({ marginLevel: m })}
-                            className={`px-2 py-0.5 border border-[var(--screen-ink)] uppercase cursor-pointer ${
-                              settings.marginLevel === m
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {m}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>INK CONTRAST</span>
-                      <div className="flex gap-1">
-                        {(['soft', 'normal', 'crisp'] as const).map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            onClick={() => onUpdateSettings({ contrast: c })}
-                            className={`px-2 py-0.5 border border-[var(--screen-ink)] uppercase cursor-pointer ${
-                              settings.contrast === c
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {c}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>FOLIO SPREAD</span>
-                      <div className="flex gap-1">
-                        {(['auto', 'single', 'dual'] as const).map((sp) => (
-                          <button
-                            key={sp}
-                            type="button"
-                            onClick={() => onUpdateSettings({ spreadMode: sp })}
-                            className={`px-2 py-0.5 border border-[var(--screen-ink)] uppercase cursor-pointer ${
-                              settings.spreadMode === sp
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {sp}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span>E-INK FLASH REFRESH</span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSettings({ einkFlash: !settings.einkFlash })}
-                        className={`px-3 py-0.5 border border-[var(--screen-ink)] cursor-pointer ${
-                          settings.einkFlash
-                            ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                            : 'bg-transparent text-inherit'
-                        }`}
-                      >
-                        {settings.einkFlash ? 'ON' : 'OFF'}
-                      </button>
-                    </div>
-                  </div>
+                  <>
+                    <RetroRow
+                      selected={sysCursor === 0}
+                      label="FONT SIZE"
+                      sublabel="Serif reading point scale"
+                      rightText={`◀ ${settings.fontSize}PX ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 1}
+                      label="LINE HEIGHT"
+                      sublabel="Vertical leading rhythm"
+                      rightText={`◀ ${settings.lineHeight.toFixed(2)} ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 2}
+                      label="PAGE MARGINS"
+                      sublabel="Inner display margin"
+                      rightText={`◀ ${settings.marginLevel.toUpperCase()} ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 3}
+                      label="INK CONTRAST"
+                      sublabel="Optical pigment density"
+                      rightText={`◀ ${settings.contrast.toUpperCase()} ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 4}
+                      label="FOLIO SPREAD"
+                      sublabel="Auto two-page in landscape"
+                      rightText={`◀ ${settings.spreadMode.toUpperCase()} ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 5}
+                      label="E-INK FLASH REFRESH"
+                      sublabel="Brief contrast pulse on turn"
+                      rightText={settings.einkFlash ? 'ON' : 'OFF'}
+                    />
+                  </>
                 )}
 
-                {/* SYS > THEMES (Decoupled Chassis + Screen Mixer + 12 Presets) */}
+                {/* SYS > THEMES */}
                 {sysTab === 'themes' && (
-                  <div className="flex flex-col gap-2">
-                    <div className="grid grid-cols-3 border border-[var(--screen-ink)] text-[9px]">
+                  <>
+                    <div className="shrink-0 grid grid-cols-3 border border-[var(--screen-ink)] text-[8.5px] mb-0.5">
                       {(
                         [
                           ['presets', `PRESETS (${THEME_PRESETS.length})`],
@@ -1092,320 +859,169 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           ['screen', `SCREEN (${SCREEN_THEMES.length})`],
                         ] as const
                       ).map(([sub, label]) => (
-                        <button
+                        <div
                           key={sub}
                           id={`theme-sub-${sub}`}
-                          type="button"
-                          onClick={() => setThemeSubTab(sub)}
-                          className={`py-1 border-r last:border-r-0 border-[var(--screen-ink)] cursor-pointer ${
+                          className={`text-center py-1 border-r last:border-r-0 border-[var(--screen-ink)] ${
                             themeSubTab === sub
                               ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                              : 'bg-transparent text-inherit'
+                              : 'bg-transparent text-inherit opacity-75'
                           }`}
                         >
-                          {label}
-                        </button>
+                          {themeSubTab === sub ? `◀ ${label} ▶` : label}
+                        </div>
                       ))}
                     </div>
 
-                    {themeSubTab === 'presets' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {THEME_PRESETS.map((p) => {
-                          const active =
-                            settings.chassisTheme === p.chassis &&
-                            settings.screenTheme === p.screen;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() =>
-                                onUpdateSettings({
-                                  chassisTheme: p.chassis,
-                                  screenTheme: p.screen,
-                                })
-                              }
-                              className={`p-2 border text-left cursor-pointer flex items-center justify-between gap-2 ${
-                                active
-                                  ? 'border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
-                                  : 'border-[var(--screen-rule)] bg-transparent text-inherit'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <div className="font-bold text-[10px] truncate">{p.name}</div>
-                                <div className="text-[8.5px] opacity-75 truncate">{p.tagline}</div>
-                              </div>
-                              {active && <span className="text-[9px] font-bold">●</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    {themeSubTab === 'presets' &&
+                      THEME_PRESETS.map((p, idx) => {
+                        const active =
+                          settings.chassisTheme === p.chassis && settings.screenTheme === p.screen;
+                        return (
+                          <RetroRow
+                            key={p.id}
+                            selected={sysCursor === idx}
+                            label={p.name}
+                            sublabel={p.tagline}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'A: APPLY' : 'FIT'}
+                          />
+                        );
+                      })}
 
-                    {themeSubTab === 'chassis' && (
-                      <div className="flex flex-col gap-1.5">
-                        {CHASSIS_THEMES.map((c) => {
-                          const active = settings.chassisTheme === c.id;
-                          return (
-                            <button
-                              key={c.id}
-                              id={`chassis-opt-${c.id}`}
-                              type="button"
-                              onClick={() => onUpdateSettings({ chassisTheme: c.id })}
-                              className={`p-2 border text-left cursor-pointer flex items-center justify-between gap-2 ${
-                                active
-                                  ? 'border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
-                                  : 'border-[var(--screen-rule)] bg-transparent text-inherit'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-4 h-4 rounded-xs border border-current shrink-0"
-                                  style={{ backgroundColor: c.metaThemeColor }}
-                                />
-                                <div className="min-w-0">
-                                  <div className="font-bold text-[10px]">{c.name}</div>
-                                  <div className="text-[8.5px] opacity-75 truncate">{c.finish}</div>
-                                </div>
-                              </div>
-                              <span className="text-[9px] font-bold">{active ? 'ACTIVE' : 'FIT'}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    {themeSubTab === 'chassis' &&
+                      CHASSIS_THEMES.map((c, idx) => {
+                        const active = settings.chassisTheme === c.id;
+                        return (
+                          <RetroRow
+                            key={c.id}
+                            selected={sysCursor === idx}
+                            label={c.name}
+                            sublabel={c.finish}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'A: FIT' : 'SHELL'}
+                            swatch={
+                              <span
+                                className="w-3.5 h-3.5 border border-current shrink-0"
+                                style={{ backgroundColor: c.metaThemeColor }}
+                              />
+                            }
+                          />
+                        );
+                      })}
 
-                    {themeSubTab === 'screen' && (
-                      <div className="flex flex-col gap-1.5">
-                        {SCREEN_THEMES.map((s) => {
-                          const active = settings.screenTheme === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              id={`screen-opt-${s.id}`}
-                              type="button"
-                              onClick={() => onUpdateSettings({ screenTheme: s.id })}
-                              className={`p-2 border text-left cursor-pointer flex items-center justify-between gap-2 ${
-                                active
-                                  ? 'border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)]'
-                                  : 'border-[var(--screen-rule)] bg-transparent text-inherit'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-5 h-4 rounded-xs border border-current shrink-0 flex items-center justify-center text-[8px] font-bold"
-                                  style={{
-                                    backgroundColor: s.vars['--screen-bg'],
-                                    color: s.vars['--screen-ink'],
-                                  }}
-                                >
-                                  Aa
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="font-bold text-[10px]">{s.name}</div>
-                                  <div className="text-[8.5px] opacity-75 truncate">{s.stock}</div>
-                                </div>
-                              </div>
-                              <span className="text-[9px] font-bold">{active ? 'ACTIVE' : 'SET'}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                    {themeSubTab === 'screen' &&
+                      SCREEN_THEMES.map((s, idx) => {
+                        const active = settings.screenTheme === s.id;
+                        return (
+                          <RetroRow
+                            key={s.id}
+                            selected={sysCursor === idx}
+                            label={s.name}
+                            sublabel={s.stock}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'A: SET' : 'STOCK'}
+                            swatch={
+                              <span
+                                className="w-4 h-3.5 border border-current shrink-0 flex items-center justify-center text-[7px] font-bold"
+                                style={{
+                                  backgroundColor: s.vars['--screen-bg'],
+                                  color: s.vars['--screen-ink'],
+                                }}
+                              >
+                                Aa
+                              </span>
+                            }
+                          />
+                        );
+                      })}
+                  </>
                 )}
 
-                {/* SYS > AUDIO (Foley, Theme-Reactive Screen Hum, Procedural Ambient Music & Startup) */}
+                {/* SYS > AUDIO (7 rows) */}
                 {sysTab === 'audio' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <div>
-                        <div className="font-bold">HARDWARE FOLEY</div>
-                        <div className="text-[8.5px] opacity-70">
-                          Roller detents, whir, paddles, chicklets, mark latch
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
-                        className={`px-3 py-0.5 border border-[var(--screen-ink)] cursor-pointer ${
-                          settings.soundEnabled
-                            ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                            : 'bg-transparent text-inherit'
-                        }`}
-                      >
-                        {settings.soundEnabled ? 'ON' : 'MUTE'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <div>
-                        <div className="font-bold">SCREEN HUM</div>
-                        <div className="text-[8.5px] opacity-70">
-                          60/120Hz rail tone (richer on CRT & DMG stocks)
-                        </div>
-                      </div>
-                      <div className="flex gap-1">
-                        {(['off', 'low', 'med', 'high'] as AudioLevel[]).map((lvl) => (
-                          <button
-                            key={lvl}
-                            type="button"
-                            onClick={() => onUpdateSettings({ screenHumLevel: lvl })}
-                            className={`px-1.5 py-0.5 border border-[var(--screen-ink)] uppercase cursor-pointer text-[9px] ${
-                              settings.screenHumLevel === lvl
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {lvl}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <div>
-                        <div className="font-bold">AMBIENT READING MUSIC</div>
-                        <div className="text-[8.5px] opacity-70">
-                          Procedural Web Audio chords + vinyl/tape texture
-                        </div>
-                      </div>
-                      <button
-                        id="btn-toggle-music"
-                        type="button"
-                        onClick={() => onUpdateSettings({ musicEnabled: !settings.musicEnabled })}
-                        className={`px-3 py-0.5 border border-[var(--screen-ink)] cursor-pointer ${
-                          settings.musicEnabled
-                            ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                            : 'bg-transparent text-inherit'
-                        }`}
-                      >
-                        {settings.musicEnabled ? 'PLAYING' : 'OFF'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>MUSIC TEXTURE</span>
-                      <div className="flex gap-1">
-                        {(
-                          [
-                            ['lofi-pad', 'LO-FI'],
-                            ['tape-rain', 'RAIN'],
-                            ['warm-drone', 'DRONE'],
-                          ] as [MusicPreset, string][]
-                        ).map(([preset, label]) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => onUpdateSettings({ musicPreset: preset })}
-                            className={`px-2 py-0.5 border border-[var(--screen-ink)] cursor-pointer text-[9px] ${
-                              settings.musicPreset === preset
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>MUSIC LEVEL</span>
-                      <div className="flex gap-1">
-                        {(['low', 'med', 'high'] as const).map((vol) => (
-                          <button
-                            key={vol}
-                            type="button"
-                            onClick={() => onUpdateSettings({ musicVolume: vol })}
-                            className={`px-2 py-0.5 border border-[var(--screen-ink)] uppercase cursor-pointer text-[9px] ${
-                              settings.musicVolume === vol
-                                ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                                : 'bg-transparent text-inherit'
-                            }`}
-                          >
-                            {vol}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <span>MICRO-HAPTICS</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings({ hapticsEnabled: !settings.hapticsEnabled })
-                        }
-                        className={`px-3 py-0.5 border border-[var(--screen-ink)] cursor-pointer ${
-                          settings.hapticsEnabled
-                            ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                            : 'bg-transparent text-inherit'
-                        }`}
-                      >
-                        {settings.hapticsEnabled ? 'ON' : 'OFF'}
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={onTestStartup}
-                      className="w-full py-1.5 border border-[var(--screen-ink)] bg-transparent text-inherit cursor-pointer font-bold tracking-[0.12em] hover:bg-[var(--screen-sel-bg)] hover:text-[var(--screen-sel-ink)]"
-                    >
-                      [ AUDITION PWR-ON BOOT SEQUENCE ]
-                    </button>
-                  </div>
+                  <>
+                    <RetroRow
+                      selected={sysCursor === 0}
+                      label="HARDWARE FOLEY"
+                      sublabel="Roller detents, whir, paddles, keys, latch"
+                      rightText={settings.soundEnabled ? 'ON' : 'MUTE'}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 1}
+                      label="SCREEN HUM"
+                      sublabel="60/120Hz rail tone (richer on CRT & DMG)"
+                      rightText={`◀ ${settings.screenHumLevel.toUpperCase()} ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 2}
+                      label="AMBIENT READING MUSIC"
+                      sublabel="Real-time Web Audio lo-fi chords + texture"
+                      rightText={settings.musicEnabled ? 'PLAYING' : 'OFF'}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 3}
+                      label="MUSIC TEXTURE"
+                      sublabel="Pad voicing & tape/rain ambience"
+                      rightText={`◀ ${
+                        settings.musicPreset === 'lofi-pad'
+                          ? 'LO-FI'
+                          : settings.musicPreset === 'tape-rain'
+                            ? 'RAIN'
+                            : 'DRONE'
+                      } ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 4}
+                      label="MUSIC LEVEL"
+                      sublabel="Ambient soundtrack output gain"
+                      rightText={`◀ ${settings.musicVolume.toUpperCase()} ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 5}
+                      label="MICRO-HAPTICS"
+                      sublabel="Tactile vibration feedback"
+                      rightText={settings.hapticsEnabled ? 'ON' : 'OFF'}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 6}
+                      label="AUDITION PWR-ON BOOT SEQUENCE"
+                      sublabel="Relay snap + 120→420Hz sweep + Rhodes chime"
+                      rightText="A: PLAY"
+                    />
+                  </>
                 )}
 
                 {/* SYS > HARDWARE */}
                 {sysTab === 'hardware' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between border-b border-[var(--screen-rule)] pb-2">
-                      <div>
-                        <div className="font-bold">TILT SPECULAR SHEEN</div>
-                        <div className="text-[8.5px] opacity-70">
-                          Reacts to device gyro tilt or desktop pointer parallax
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings({ tiltLightEnabled: !settings.tiltLightEnabled })
-                        }
-                        className={`px-3 py-0.5 border border-[var(--screen-ink)] cursor-pointer ${
-                          settings.tiltLightEnabled
-                            ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
-                            : 'bg-transparent text-inherit'
-                        }`}
-                      >
-                        {settings.tiltLightEnabled ? 'ON' : 'OFF'}
-                      </button>
-                    </div>
-
-                    <div className="border-b border-[var(--screen-rule)] pb-2.5 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold">iOS / iPadOS GYRO SENSOR</span>
-                        <span className="text-[9px] opacity-75">{motionStatus}</span>
-                      </div>
-                      <button
-                        id="btn-request-ios-motion"
-                        type="button"
-                        onClick={onRequestMotionPermission}
-                        className="w-full py-1.5 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] cursor-pointer font-bold tracking-[0.12em]"
-                      >
-                        [ REQUEST MOTION / TILT ACCESS ]
-                      </button>
-                    </div>
-
-                    <div className="border border-[var(--screen-rule)] p-2 flex flex-col gap-1 text-[9px] opacity-85">
+                  <>
+                    <RetroRow
+                      selected={sysCursor === 0}
+                      label="TILT SPECULAR SHEEN"
+                      sublabel="Device gyro tilt & pointer reflection"
+                      rightText={settings.tiltLightEnabled ? 'ON' : 'OFF'}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 1}
+                      label="REQUEST iOS / iPadOS GYRO ACCESS"
+                      sublabel={`Status: ${motionStatus}`}
+                      rightText="A: GRANT"
+                    />
+                    <div className="mt-1 border border-[var(--screen-rule)] p-2 flex flex-col gap-1 text-[8.5px] opacity-85">
                       <div className="font-bold tracking-[0.14em]">FOLIO-01 // SYSTEM TELEMETRY</div>
-                      <div>OFFLINE VAULT: {deviceBooks.length} VOLUMES ({formatBytes(totalDeviceBytes)})</div>
+                      <div>
+                        OFFLINE VAULT: {deviceBooks.length} VOLUMES ({formatBytes(totalDeviceBytes)})
+                      </div>
                       <div>BOOKMARKS SAVED: {bookmarks.length}</div>
-                      <div>CHASSIS FINISH: {settings.chassisTheme.toUpperCase()}</div>
-                      <div>DISPLAY STOCK: {settings.screenTheme.toUpperCase()}</div>
-                      <div>KEYBOARD: CHICKLET + PHYSICAL HID READY</div>
+                      <div>CHASSIS SHELL: {settings.chassisTheme.toUpperCase()}</div>
+                      <div>OPTICAL LCD: {settings.screenTheme.toUpperCase()}</div>
+                      <div>INPUT DECK: NON-TOUCH + D-PAD + A/B</div>
                     </div>
-                  </div>
+                  </>
                 )}
+              </div>
+
+              {/* Hardware Control Legend Footer */}
+              <div className="shrink-0 px-2 py-1 border-t border-[var(--screen-ink)] bg-[var(--screen-bg-2)] text-[7.5px] sm:text-[8.5px] tracking-[0.06em] flex items-center justify-between gap-1 whitespace-nowrap">
+                <span>D-PAD MOVE · ◀▶ ADJ · A OK</span>
+                <span>PREV/NEXT TABS · B EXIT</span>
               </div>
             </div>
           )}
