@@ -65,32 +65,12 @@ interface EInkScreenProps {
     detail: string;
   } | null;
 
+  // First-boot Owner's Briefing tutorial (0..2 when active, null when dismissed)
+  tutorialStep: number | null;
+
   // Hardware telemetry
   motionStatus: string;
 }
-
-const BookmarkRibbon: React.FC = () => (
-  <svg
-    className="absolute top-0 right-3 z-10 w-5 h-9 drop-shadow-sm pointer-events-none"
-    viewBox="0 0 20 36"
-    aria-label="Page bookmarked"
-  >
-    <path
-      d="M 1 0 L 19 0 L 19 34 L 10 26.5 L 1 34 Z"
-      fill="var(--screen-accent)"
-      stroke="var(--screen-ink)"
-      strokeWidth="0.9"
-    />
-    <line
-      x1="5"
-      y1="0"
-      x2="5"
-      y2="29"
-      stroke="rgba(255,255,255,0.28)"
-      strokeWidth="0.8"
-    />
-  </svg>
-);
 
 const PageColumn: React.FC<{
   page: PageContent | undefined;
@@ -233,6 +213,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   catalogHasPrev,
   selectedCatalogBook,
   transferState,
+  tutorialStep,
   motionStatus,
 }) => {
   const readingBoxRef = useRef<HTMLDivElement>(null);
@@ -263,7 +244,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isDualSpread, settings.marginLevel, mode, onMeasureReadingArea]);
+  }, [isDualSpread, settings.marginLevel, mode, tutorialStep, onMeasureReadingArea]);
 
   const marginPx =
     settings.marginLevel === 'tight' ? 10 : settings.marginLevel === 'wide' ? 24 : 16;
@@ -273,17 +254,9 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   const rightPage = isDualSpread ? pages[currentPage + 1] : undefined;
   const displayPageNum = String(currentPage + 1).padStart(3, '0');
   const displayTotalNum = String(totalPages).padStart(3, '0');
-  const progressPct = Math.round(((currentPage + (isDualSpread ? 2 : 1)) / totalPages) * 100);
-  const clampedPct = Math.min(100, Math.max(1, progressPct));
-
-  const sourceLabel =
-    activeBook.source === 'gutenberg-stream'
-      ? 'STREAM'
-      : activeBook.source === 'gutenberg-download'
-        ? 'OFFLINE'
-        : activeBook.source === 'epub'
-          ? 'EPUB'
-          : 'STARTER';
+  const rawPct = ((currentPage + (isDualSpread ? 2 : 1)) / totalPages) * 100;
+  const clampedPct = Math.min(100, Math.max(0.1, rawPct));
+  const formattedPct = clampedPct >= 100 ? '100%' : `${clampedPct.toFixed(1)}%`;
 
   const totalDeviceBytes = deviceBooks.reduce((acc, b) => acc + (b.byteSize || 0), 0);
 
@@ -334,12 +307,167 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
               {activeBook.author}
             </div>
             <div className="font-mono text-[10px] tracking-[0.14em] opacity-60 mt-1">
-              P. {displayPageNum} / {displayTotalNum} · {clampedPct}%
+              {formattedPct} · P. {displayPageNum} / {displayTotalNum}
             </div>
           </div>
 
           <div className="w-full font-mono text-[9px] tracking-[0.18em] opacity-75 border-t border-[var(--screen-rule)] pt-2">
             PRESS PWR OR ANY HARDWARE KEY TO WAKE
+          </div>
+        </div>
+      ) : tutorialStep !== null ? (
+        /* ==================================================================
+           FIRST-BOOT OWNER'S BRIEFING & HEARTFELT THANK-YOU WALKTHROUGH
+           ================================================================== */
+        <div
+          id="folio-tutorial-screen"
+          className="relative z-10 flex-1 min-h-0 flex flex-col justify-between p-4 sm:p-6 hw-noselect"
+        >
+          {/* Top Manual Header */}
+          <div className="shrink-0 flex items-center justify-between border-b border-[var(--screen-ink)] pb-1.5 font-mono text-[9px] tracking-[0.14em]">
+            <span className="font-bold">FOLIO-01 // OWNER&apos;S BRIEFING</span>
+            <span>CARD 0{tutorialStep + 1} / 03</span>
+          </div>
+
+          {/* Step Content */}
+          <div className="flex-1 min-h-0 flex flex-col justify-center gap-3 py-3 overflow-hidden">
+            {tutorialStep === 0 && (
+              <div className="flex flex-col gap-3 max-w-[560px] mx-auto">
+                <div className="flex items-center gap-2.5">
+                  <svg
+                    width="28"
+                    height="28"
+                    viewBox="0 0 32 32"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    className="shrink-0"
+                  >
+                    <rect x="3" y="5" width="26" height="22" rx="1.5" />
+                    <line x1="16" y1="5" x2="16" y2="27" />
+                    <path d="M 20 27 L 20 18 L 22.5 20 L 25 18 L 25 27" fill="currentColor" />
+                  </svg>
+                  <div
+                    className="text-[19px] sm:text-[22px] font-bold leading-tight"
+                    style={{ fontFamily: 'var(--font-serif)' }}
+                  >
+                    Thank you for picking up FOLIO-01.
+                  </div>
+                </div>
+
+                <p
+                  className="m-0 text-[14.5px] sm:text-[16px] leading-relaxed"
+                  style={{ fontFamily: 'var(--font-serif)' }}
+                >
+                  Truly—thank you for giving this little pocket instrument a place in your hands.
+                  In a world of endless alerts and hurried scrolling, FOLIO-01 was crafted for one
+                  quiet purpose: slowing down with timeless books, real tactile feedback, and zero
+                  distractions.
+                </p>
+
+                <p
+                  className="m-0 text-[13.5px] sm:text-[15px] leading-relaxed opacity-85 italic"
+                  style={{ fontFamily: 'var(--font-serif)' }}
+                >
+                  Every button, roller click, paper stock, and bookmark ribbon was built with care
+                  for readers like you. Take a brief 10-second tour below, or press BACK anytime to
+                  jump right into your first chapter.
+                </p>
+              </div>
+            )}
+
+            {tutorialStep === 1 && (
+              <div className="flex flex-col gap-2 max-w-[580px] mx-auto font-mono">
+                <div
+                  className="text-[16px] sm:text-[19px] font-bold leading-tight"
+                  style={{ fontFamily: 'var(--font-serif)' }}
+                >
+                  Non-Touch Hardware Controls
+                </div>
+                <div className="text-[8.5px] opacity-75">
+                  This LCD glass is non-touch—drive every page &amp; menu from the physical deck:
+                </div>
+
+                <div className="flex flex-col gap-1.5 text-[9px] sm:text-[10px]">
+                  <div className="p-1.5 sm:p-2 border border-[var(--screen-ink)]">
+                    <div className="font-bold">01 · KNURLED ROLLER &amp; % ODOMETER</div>
+                    <div className="opacity-80 mt-0.5 leading-snug">
+                      Drag or scroll the brass drum to flip pages or browse menus. Tap the odometer
+                      to switch between BOOK READ % and PAGE NO.
+                    </div>
+                  </div>
+                  <div className="p-1.5 sm:p-2 border border-[var(--screen-ink)]">
+                    <div className="font-bold">02 · ◀ PREV / NEXT ▶ &amp; AMBER MARK</div>
+                    <div className="opacity-80 mt-0.5 leading-snug">
+                      Turn pages while reading, switch tabs inside LIB &amp; SYS, and press MARK to
+                      drop a bookmark ribbon (or quick-download in Gutenberg).
+                    </div>
+                  </div>
+                  <div className="p-1.5 sm:p-2 border border-[var(--screen-ink)]">
+                    <div className="font-bold">03 · SCULPTED KEYBOARD (▲▼◀▶ · OK · BACK)</div>
+                    <div className="opacity-80 mt-0.5 leading-snug">
+                      Navigate lists with arrows, confirm with orange OK (or ↵), step back with
+                      BACK, or type letters anytime to search Gutenberg live.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tutorialStep === 2 && (
+              <div className="flex flex-col gap-2 max-w-[580px] mx-auto font-mono">
+                <div
+                  className="text-[16px] sm:text-[19px] font-bold leading-tight"
+                  style={{ fontFamily: 'var(--font-serif)' }}
+                >
+                  Archive, Themes &amp; Sound
+                </div>
+
+                <div className="flex flex-col gap-1.5 text-[9px] sm:text-[10px]">
+                  <div className="p-1.5 sm:p-2 border border-[var(--screen-ink)]">
+                    <div className="font-bold">LIB · STREAM, DOWNLOAD &amp; IMPORT EPUB</div>
+                    <div className="opacity-80 mt-0.5 leading-snug">
+                      Browse Gutenberg by Collection or A–Z Letter. Choose DOWNLOAD to save books
+                      offline forever, STREAM in RAM, or import your own .EPUB files.
+                    </div>
+                  </div>
+                  <div className="p-1.5 sm:p-2 border border-[var(--screen-ink)]">
+                    <div className="font-bold">☀ SYS · 12+ HARDWARE &amp; LCD THEMES</div>
+                    <div className="opacity-80 mt-0.5 leading-snug">
+                      Mix 7 physical chassis shells (Stone Cream, Anvil Black, Atomic Translucent,
+                      Brushed Brass…) with 9 retro LCD stocks (Paper, Vellum, Amber CRT, DMG Olive).
+                    </div>
+                  </div>
+                  <div className="p-1.5 sm:p-2 border border-[var(--screen-ink)]">
+                    <div className="font-bold">SYS &gt; AUDIO · FOLEY, HUM &amp; READING MUSIC</div>
+                    <div className="opacity-80 mt-0.5 leading-snug">
+                      Dial in retro screen hum or toggle real-time ambient lo-fi reading music—works
+                      on iPhone/iPad even with the ringer switch muted.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Step Progress & Hardware Prompt */}
+          <div className="shrink-0 flex flex-col gap-1.5 font-mono text-[8.5px] tracking-[0.1em]">
+            <div className="flex gap-1.5">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className={`h-1 flex-1 border border-[var(--screen-ink)] ${
+                    i <= tutorialStep ? 'bg-[var(--screen-ink)]' : 'bg-transparent'
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="flex items-center justify-between pt-0.5">
+              <span>{tutorialStep > 0 ? '◀ PREV CARD' : 'BACK: SKIP TOUR'}</span>
+              <span className="px-2 py-0.5 bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold">
+                {tutorialStep < 2 ? 'NEXT ▶ / OK: CONTINUE' : 'OK: START READING ▶'}
+              </span>
+            </div>
           </div>
         </div>
       ) : (
@@ -350,23 +478,24 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
           {/* ---------------- MODE: READING ---------------- */}
           {mode === 'read' && (
             <div className="relative flex-1 min-h-0 flex flex-col">
-              {isCurrentBookmarked && <BookmarkRibbon />}
-
-              {/* Top Reading Header */}
-              <div
-                className={`shrink-0 flex items-center justify-between gap-2 pl-3.5 pt-2 pb-1.5 border-b border-[var(--screen-ink)] font-mono text-[9px] tracking-[0.12em] transition-[padding] duration-150 ${
-                  isCurrentBookmarked ? 'pr-10' : 'pr-3.5'
-                }`}
-              >
-                <span className="truncate font-bold uppercase">{activeBook.title}</span>
-                <div className="flex items-center gap-2 shrink-0 opacity-80">
-                  <span className="truncate max-w-[130px] sm:max-w-[220px]">
-                    {leftPage?.chapterTitle}
-                  </span>
-                  <span className="px-1 py-0.5 border border-[var(--screen-ink)] text-[8px] font-bold">
-                    {sourceLabel}
-                  </span>
-                </div>
+              {/* Serene Centered Book Header + Crisp Top-Right Bookmark Emblem */}
+              <div className="shrink-0 relative flex items-center justify-center px-9 pt-2.5 pb-1 font-mono text-[9px] tracking-[0.14em] opacity-75">
+                <span className="truncate uppercase">
+                  {activeBook.title} · {activeBook.author}
+                </span>
+                {/* Subtle bookmark outline when unmarked; solid filled emblem when bookmarked */}
+                <svg
+                  className="absolute right-3.5 top-2 w-3.5 h-4"
+                  viewBox="0 0 14 18"
+                  aria-label={isCurrentBookmarked ? 'Page bookmarked' : 'Not bookmarked'}
+                >
+                  <path
+                    d="M 1.5 1 L 12.5 1 L 12.5 16.5 L 7 12.5 L 1.5 16.5 Z"
+                    fill={isCurrentBookmarked ? 'var(--screen-accent)' : 'none'}
+                    stroke={isCurrentBookmarked ? 'var(--screen-ink)' : 'currentColor'}
+                    strokeWidth="1.2"
+                  />
+                </svg>
               </div>
 
               {/* Zero-Scroll Reading Canvas */}
@@ -375,7 +504,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                 style={{
                   paddingLeft: `${marginPx}px`,
                   paddingRight: `${marginPx}px`,
-                  paddingTop: '10px',
+                  paddingTop: '8px',
                   paddingBottom: '6px',
                 }}
               >
@@ -410,28 +539,27 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       <span className="hw-cursor-blink" />
                     </strong>
                   </span>
-                  <span className="text-[9px] opacity-80">[A] GO · [B] CANCEL</span>
+                  <span className="text-[9px] opacity-80">OK GO · BACK CANCEL</span>
                 </div>
               )}
 
-              {/* Bottom Reading Footer */}
-              <div className="shrink-0 px-3.5 pb-2 pt-1 flex flex-col gap-1 font-mono text-[9px] tracking-[0.14em]">
-                <div className="w-full h-[3px] border border-[var(--screen-ink)] p-[0.5px] overflow-hidden">
+              {/* Bottom Reading Progress Tracker (EXACT reference layout: bar + 0.7% left + P. 004 / 582 right) */}
+              <div className="shrink-0 px-4 pb-2.5 pt-1 flex flex-col gap-1 font-mono text-[9px] tracking-[0.12em]">
+                <div className="w-full h-[2px] bg-[var(--screen-rule)] overflow-hidden">
                   <div
-                    className="h-full bg-[var(--screen-ink)] transition-all duration-150"
+                    className="h-full bg-[var(--screen-ink)] transition-all duration-200"
                     style={{ width: `${clampedPct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between opacity-85">
+                <div className="flex items-center justify-between opacity-75">
+                  <span className="flex items-center gap-2">
+                    <span>{formattedPct}</span>
+                    {settings.musicEnabled && <span>♪ AMBIENT</span>}
+                  </span>
                   <span>
                     {isDualSpread && rightPage
                       ? `P. ${displayPageNum}–${String(currentPage + 2).padStart(3, '0')} / ${displayTotalNum}`
                       : `P. ${displayPageNum} / ${displayTotalNum}`}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    {settings.musicEnabled && <span>♪ AMBIENT</span>}
-                    {isCurrentBookmarked && <span>★ MARKED</span>}
-                    <span>{clampedPct}%</span>
                   </span>
                 </div>
               </div>
@@ -444,7 +572,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
               <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-[var(--screen-ink)] bg-[var(--screen-bg-2)]">
                 <span className="text-[10px] font-bold tracking-[0.16em]">LIB // ARCHIVE</span>
                 <span className="text-[8.5px] tracking-[0.12em] opacity-80">
-                  [B] OR [LIB] TO RESUME
+                  [BACK] OR [LIB] TO RESUME
                 </span>
               </div>
 
@@ -521,7 +649,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       <div className="border-2 border-[var(--screen-ink)] p-2.5 flex flex-col gap-2 bg-[var(--screen-bg-2)]">
                         <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                           <span>GUTENBERG // ID #{selectedCatalogBook.id}</span>
-                          <span>[B] BACK TO LIST</span>
+                          <span>[BACK] RETURN TO LIST</span>
                         </div>
                         <div
                           className="text-[15px] font-bold leading-snug"
@@ -575,7 +703,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           </div>
                         </div>
                         <div className="text-center text-[8.5px] opacity-80">
-                          USE D-PAD ◀▶ TO CHOOSE · PRESS [A] TO START
+                          USE ◀▶ TO CHOOSE · PRESS [OK] TO START
                         </div>
                       </div>
                     ) : (
@@ -584,7 +712,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         <RetroRow
                           selected={libCursor === 0}
                           label="COLLECTION"
-                          sublabel="Use D-Pad ◀ ▶ to browse Gutenberg shelves"
+                          sublabel="Use ◀ ▶ to browse Gutenberg shelves"
                           rightText={`◀ ${catalogCollectionLabel} ▶`}
                         />
 
@@ -592,7 +720,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         <RetroRow
                           selected={libCursor === 1}
                           label="BROWSE BY LETTER (A–Z)"
-                          sublabel="Use D-Pad ◀ ▶ to jump alphabetically"
+                          sublabel="Use ◀ ▶ to jump alphabetically"
                           rightText={`◀ ${catalogLetter === 'ALL' ? 'ALL A–Z' : `LETTER "${catalogLetter}"`} ▶`}
                         />
 
@@ -619,31 +747,31 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           </div>
                         )}
                         {catalogResults.map((item, idx) => {
-                            const rowIdx = idx + 2;
-                            const isSaved = deviceBooks.some((d) => d.gutenbergId === item.id);
-                            return (
-                              <RetroRow
-                                key={item.id}
-                                selected={rowIdx === libCursor}
-                                label={item.title}
-                                sublabel={`${item.authors.map((a) => formatAuthorName(a.name)).join(', ') || 'Unknown'} · #${item.id}`}
-                                rightText={
-                                  isSaved
-                                    ? 'SAVED'
-                                    : rowIdx === libCursor
-                                      ? 'A: DL/STREAM'
-                                      : 'DL'
-                                }
-                              />
-                            );
-                          })}
+                          const rowIdx = idx + 2;
+                          const isSaved = deviceBooks.some((d) => d.gutenbergId === item.id);
+                          return (
+                            <RetroRow
+                              key={item.id}
+                              selected={rowIdx === libCursor}
+                              label={item.title}
+                              sublabel={`${item.authors.map((a) => formatAuthorName(a.name)).join(', ') || 'Unknown'} · #${item.id}`}
+                              rightText={
+                                isSaved
+                                  ? 'SAVED'
+                                  : rowIdx === libCursor
+                                    ? 'OK: DL/STREAM'
+                                    : 'DL'
+                              }
+                            />
+                          );
+                        })}
                         {!catalogLoading &&
                           catalogResults.length > 0 &&
                           (catalogHasPrev || catalogHasNext) && (
                             <RetroRow
                               selected={libCursor === catalogResults.length + 2}
                               label={`CATALOG PAGE ${catalogPage}`}
-                              sublabel="Use D-Pad ◀ / ▶ or [A] for more volumes"
+                              sublabel="Use ◀ / ▶ or [OK] for more volumes"
                               rightText={
                                 catalogHasNext
                                   ? 'NEXT PAGE ▶'
@@ -675,7 +803,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         </div>
                         <div className="text-[9.5px] max-w-[300px] leading-relaxed">
                           Press [PREV ◀] to open GUTENBERG, pick any collection or A–Z letter, and
-                          press [A] or [MARK] to download books offline.
+                          press [OK] or [MARK] to download books offline.
                         </div>
                       </div>
                     ) : (
@@ -685,7 +813,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           selected={idx === libCursor}
                           label={`${activeBook.id === item.id ? '● ' : ''}${item.title}`}
                           sublabel={`${item.author} · ${item.source === 'epub' ? 'EPUB' : 'GUTENBERG'} · ${formatBytes(item.byteSize)}`}
-                          rightText={idx === libCursor ? 'A OPEN · MARK DEL' : 'SAVED'}
+                          rightText={idx === libCursor ? 'OK OPEN · MARK DEL' : 'SAVED'}
                         />
                       ))
                     )}
@@ -709,7 +837,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           activeBook.id === book.id
                             ? 'ACTIVE'
                             : idx === libCursor
-                              ? 'A: OPEN'
+                              ? 'OK OPEN'
                               : 'READY'
                         }
                       />
@@ -722,7 +850,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                   <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
                     <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>RIBBON BOOKMARKS</span>
-                      <span>[A] JUMP · [MARK] DELETE</span>
+                      <span>[OK] JUMP · [MARK] DELETE</span>
                     </div>
                     {bookmarks.length === 0 ? (
                       <div className="my-auto py-6 text-center text-[10px] opacity-80">
@@ -735,7 +863,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           selected={idx === libCursor}
                           label={`★ ${bm.bookTitle} · P.${String(bm.pageIndex + 1).padStart(3, '0')}`}
                           sublabel={`${bm.chapterTitle} — “${bm.excerpt}”`}
-                          rightText={idx === libCursor ? 'A: GO' : 'MARKED'}
+                          rightText={idx === libCursor ? 'OK GO' : 'MARKED'}
                         />
                       ))
                     )}
@@ -754,7 +882,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         persistently in IndexedDB for offline reading.
                       </p>
                       <div className="mt-1 px-4 py-2 border border-[var(--screen-ink)] bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] text-[10px] font-bold tracking-[0.14em]">
-                        ▶ PRESS [A] TO SELECT .EPUB FILE
+                        ▶ PRESS [OK] TO SELECT .EPUB FILE
                       </div>
                     </div>
                     <div className="text-[8.5px] opacity-70">
@@ -766,7 +894,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
               {/* Hardware Control Legend Footer */}
               <div className="shrink-0 px-2 py-1 border-t border-[var(--screen-ink)] bg-[var(--screen-bg-2)] text-[7.5px] sm:text-[8.5px] tracking-[0.06em] flex items-center justify-between gap-1 whitespace-nowrap">
-                <span>D-PAD MOVE · A OK · B BACK</span>
+                <span>▲▼/ROLL MOVE · OK · BACK</span>
                 <span>PREV/NEXT TABS · MARK DL</span>
               </div>
             </div>
@@ -778,7 +906,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
               <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-[var(--screen-ink)] bg-[var(--screen-bg-2)]">
                 <span className="text-[10px] font-bold tracking-[0.16em]">SYS // HARDWARE</span>
                 <span className="text-[8.5px] tracking-[0.12em] opacity-80">
-                  PRESS [B] OR [SYS] TO CLOSE
+                  PRESS [BACK] OR [SYS] TO CLOSE
                 </span>
               </div>
 
@@ -883,7 +1011,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                             selected={sysCursor === idx}
                             label={p.name}
                             sublabel={p.tagline}
-                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'A: APPLY' : 'FIT'}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'OK APPLY' : 'FIT'}
                           />
                         );
                       })}
@@ -897,7 +1025,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                             selected={sysCursor === idx}
                             label={c.name}
                             sublabel={c.finish}
-                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'A: FIT' : 'SHELL'}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'OK FIT' : 'SHELL'}
                             swatch={
                               <span
                                 className="w-3.5 h-3.5 border border-current shrink-0"
@@ -917,7 +1045,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                             selected={sysCursor === idx}
                             label={s.name}
                             sublabel={s.stock}
-                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'A: SET' : 'STOCK'}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'OK SET' : 'STOCK'}
                             swatch={
                               <span
                                 className="w-4 h-3.5 border border-current shrink-0 flex items-center justify-center text-[7px] font-bold"
@@ -984,7 +1112,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       selected={sysCursor === 6}
                       label="AUDITION PWR-ON BOOT SEQUENCE"
                       sublabel="Relay snap + 120→420Hz sweep + Rhodes chime"
-                      rightText="A: PLAY"
+                      rightText="OK PLAY"
                     />
                   </>
                 )}
@@ -1002,7 +1130,13 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       selected={sysCursor === 1}
                       label="REQUEST iOS / iPadOS GYRO ACCESS"
                       sublabel={`Status: ${motionStatus}`}
-                      rightText="A: GRANT"
+                      rightText="OK GRANT"
+                    />
+                    <RetroRow
+                      selected={sysCursor === 2}
+                      label="OWNER'S BRIEFING / FIELD GUIDE"
+                      sublabel="Replay first-boot welcome & hardware tour"
+                      rightText="OK OPEN"
                     />
                     <div className="mt-1 border border-[var(--screen-rule)] p-2 flex flex-col gap-1 text-[8.5px] opacity-85">
                       <div className="font-bold tracking-[0.14em]">FOLIO-01 // SYSTEM TELEMETRY</div>
@@ -1012,7 +1146,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       <div>BOOKMARKS SAVED: {bookmarks.length}</div>
                       <div>CHASSIS SHELL: {settings.chassisTheme.toUpperCase()}</div>
                       <div>OPTICAL LCD: {settings.screenTheme.toUpperCase()}</div>
-                      <div>INPUT DECK: NON-TOUCH + D-PAD + A/B</div>
+                      <div>AUDIO SESSION: PLAYBACK (WORKS ON SILENT)</div>
                     </div>
                   </>
                 )}
@@ -1020,8 +1154,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
               {/* Hardware Control Legend Footer */}
               <div className="shrink-0 px-2 py-1 border-t border-[var(--screen-ink)] bg-[var(--screen-bg-2)] text-[7.5px] sm:text-[8.5px] tracking-[0.06em] flex items-center justify-between gap-1 whitespace-nowrap">
-                <span>D-PAD MOVE · ◀▶ ADJ · A OK</span>
-                <span>PREV/NEXT TABS · B EXIT</span>
+                <span>▲▼/ROLL MOVE · ◀▶ ADJ · OK</span>
+                <span>PREV/NEXT TABS · BACK</span>
               </div>
             </div>
           )}

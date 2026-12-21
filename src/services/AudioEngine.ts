@@ -114,11 +114,39 @@ class FolioAudioEngine {
   }
 
   /**
-   * Unlocks Web Audio API cleanly on first user gesture (required by iOS/iPadOS Safari).
-   * Optionally triggers the hardware startup sequence once on first unlock.
+   * Unlocks Web Audio API cleanly on first user gesture and switches iOS/iPadOS Safari
+   * to the Playback audio session so sound works even when the hardware ringer switch is muted.
    */
   public unlock(triggerInitialBoot = false): boolean {
     if (typeof window === 'undefined') return false;
+
+    // 1. iOS 17+ / Safari 17+ Audio Session API: bypass hardware silent/ringer switch
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // ignore on browsers without AudioSession API
+    }
+
+    // 2. Fallback for older iOS Safari: play a tiny silent WAV via HTML5 <audio>
+    //    inside the user gesture to promote AVAudioSession to Playback category.
+    if (!this.unlocked) {
+      try {
+        const silentWav =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const el = document.createElement('audio');
+        el.src = silentWav;
+        el.setAttribute('playsinline', 'true');
+        el.volume = 0.01;
+        const p = el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
+
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -134,7 +162,6 @@ class FolioAudioEngine {
     }
 
     if (!this.unlocked) {
-      // Play a silent 1-sample buffer to satisfy strict iOS Safari audio unlock rules
       try {
         const silent = this.ctx.createBuffer(1, 1, 22050);
         const src = this.ctx.createBufferSource();

@@ -2,15 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../services/AudioEngine';
 
 interface PageRollerProps {
-  /** Called when a weighted detent fires: +1 forward, -1 backward, or larger during fast scrub */
   onStep: (deltaPages: number) => void;
-  /** Optional chapter jump hint during high-velocity flick */
   totalPages: number;
   currentPage: number;
   disabled?: boolean;
 }
 
-const DETENT_PX = 24;
+const DETENT_PX = 22;
 const FRICTION = 0.92;
 const STOP_VELOCITY = 0.08;
 
@@ -21,12 +19,12 @@ export const PageRoller: React.FC<PageRollerProps> = ({
   disabled = false,
 }) => {
   const [knurlOffset, setKnurlOffset] = useState(0);
-  const [scrubIntensity, setScrubIntensity] = useState(0); // 0..1 visual highlight on ticks
+  const [scrubIntensity, setScrubIntensity] = useState(0);
 
   const isDraggingRef = useRef(false);
   const lastXRef = useRef(0);
   const lastTimeRef = useRef(0);
-  const velocityRef = useRef(0); // px per frame (~16ms)
+  const velocityRef = useRef(0);
   const detentAccumRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const onStepRef = useRef(onStep);
@@ -36,7 +34,6 @@ export const PageRoller: React.FC<PageRollerProps> = ({
   totalPagesRef.current = totalPages;
 
   const advanceByPixels = useCallback((dx: number, speedMag: number) => {
-    // Dragging/rolling right advances pages forward (natural drum spin feel)
     setKnurlOffset((prev) => prev + dx);
     detentAccumRef.current += dx;
 
@@ -45,7 +42,6 @@ export const PageRoller: React.FC<PageRollerProps> = ({
       const rawSteps = Math.trunc(detentAccumRef.current / DETENT_PX);
       detentAccumRef.current -= rawSteps * DETENT_PX;
 
-      // High-velocity flicks accelerate page scrubbing smoothly through chapters
       let multiplier = 1;
       if (speedMag > 26 && totalPagesRef.current > 20) {
         multiplier = 5;
@@ -114,7 +110,6 @@ export const PageRoller: React.FC<PageRollerProps> = ({
     lastXRef.current = e.clientX;
     lastTimeRef.current = now;
 
-    // Normalize velocity to ~16ms frame
     const instVel = (dx / dt) * 16;
     velocityRef.current = velocityRef.current * 0.45 + instVel * 0.55;
 
@@ -143,51 +138,11 @@ export const PageRoller: React.FC<PageRollerProps> = ({
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     const scaled = Math.max(-48, Math.min(48, delta * 0.48));
     advanceByPixels(scaled, Math.abs(scaled));
-    // Brief decay of tick glow
     window.setTimeout(() => setScrubIntensity(0), 140);
   };
 
-  const progressRatio = totalPages > 1 ? currentPage / (totalPages - 1) : 0;
-
   return (
-    <div className="flex-1 min-w-0 flex flex-col gap-1 hw-noselect">
-      {/* Precision orange/copper index ticks directly below screen bezel */}
-      <div className="relative h-2.5 flex items-end justify-between px-4">
-        {Array.from({ length: 19 }).map((_, idx) => {
-          const isCenter = idx === 9;
-          const isMajor = idx % 3 === 0;
-          return (
-            <span
-              key={idx}
-              style={{
-                width: isCenter ? '2px' : '1px',
-                height: isCenter ? '8px' : isMajor ? '6px' : '3.5px',
-                backgroundColor: isCenter
-                  ? 'var(--chassis-accent)'
-                  : isMajor
-                    ? 'var(--chassis-ink-muted)'
-                    : 'var(--chassis-seam)',
-                opacity: isCenter ? 0.8 + scrubIntensity * 0.2 : 0.72,
-                boxShadow:
-                  isCenter && scrubIntensity > 0.15
-                    ? '0 0 6px var(--chassis-accent)'
-                    : 'none',
-              }}
-            />
-          );
-        })}
-        {/* Moving micro position pip along index rail */}
-        <span
-          className="absolute bottom-0 w-1.5 h-1.5 rounded-full transition-all duration-150"
-          style={{
-            left: `calc(16px + ${(progressRatio * 100).toFixed(1)}% * 0.86)`,
-            backgroundColor: 'var(--chassis-accent)',
-            transform: 'translateX(-50%)',
-          }}
-        />
-      </div>
-
-      {/* Recessed Machined Horizontal Cylindrical Drum */}
+    <div className="flex-1 min-w-0 hw-noselect">
       <div className="roller-well">
         <div
           id="folio-page-roller"
@@ -208,15 +163,20 @@ export const PageRoller: React.FC<PageRollerProps> = ({
           <div className="roller-knurl-core">
             <div
               className="roller-knurl-pattern"
-              style={{ backgroundPositionX: `${knurlOffset.toFixed(1)}px` }}
+              style={{ backgroundPosition: `0px 0px, ${knurlOffset.toFixed(1)}px 0px` }}
             />
-            {/* Engraved center orange reference ring rotating gently */}
+            {/* Etched signal-orange vernier ticks directly on the rotating barrel (like reference!) */}
             <div
-              className="pointer-events-none absolute top-0 bottom-0 w-[2px]"
+              className="roller-orange-scale"
               style={{
-                left: `calc(50% + ${(((knurlOffset % 140) + 140) % 140) - 70}px)`,
-                backgroundColor: 'var(--chassis-accent)',
-                opacity: 0.45 + scrubIntensity * 0.45,
+                backgroundPositionX: `${knurlOffset.toFixed(1)}px`,
+                opacity: 0.72 + scrubIntensity * 0.28,
+              }}
+            />
+            <div
+              className="roller-orange-scale-major"
+              style={{
+                backgroundPositionX: `${(knurlOffset * 0.85).toFixed(1)}px`,
               }}
             />
             <div className="roller-cylinder-shade" />

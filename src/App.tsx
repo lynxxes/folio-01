@@ -71,6 +71,10 @@ export const App: React.FC = () => {
   const [libCursor, setLibCursor] = useState(2); // starts on first book in Gutenberg catalog
   const [sysCursor, setSysCursor] = useState(0);
   const [dossierAction, setDossierAction] = useState<'download' | 'stream'>('download');
+  const [odometerMode, setOdometerMode] = useState<'percent' | 'page'>('percent');
+  const [tutorialStep, setTutorialStep] = useState<number | null>(() =>
+    storageService.hasSeenTutorial() ? null : 0
+  );
 
   // Hidden EPUB file input triggered by hardware [A] / [RET] inside LIB > EPUB
   const epubInputRef = useRef<HTMLInputElement>(null);
@@ -598,8 +602,40 @@ export const App: React.FC = () => {
       return SCREEN_THEMES.length - 1;
     }
     if (sysTab === 'audio') return 6;
-    return 1; // hardware
+    return 2; // hardware (tilt, ios gyro, replay owner's briefing)
   }, [sysTab, themeSubTab]);
+
+  const dismissTutorial = useCallback(() => {
+    storageService.setTutorialSeen();
+    setTutorialStep(null);
+    triggerEInkFlash();
+  }, [triggerEInkFlash]);
+
+  const advanceTutorial = useCallback(() => {
+    setTutorialStep((prev) => {
+      if (prev === null) return null;
+      if (prev < 2) {
+        triggerEInkFlash();
+        return prev + 1;
+      }
+      storageService.setTutorialSeen();
+      triggerEInkFlash();
+      return null;
+    });
+  }, [triggerEInkFlash]);
+
+  const retreatTutorial = useCallback(() => {
+    setTutorialStep((prev) => {
+      if (prev === null) return null;
+      if (prev > 0) {
+        triggerEInkFlash();
+        return prev - 1;
+      }
+      storageService.setTutorialSeen();
+      triggerEInkFlash();
+      return null;
+    });
+  }, [triggerEInkFlash]);
 
   // Adjust currently selected SYS setting left/right (-1 / +1)
   const adjustSysRow = useCallback(
@@ -625,7 +661,6 @@ export const App: React.FC = () => {
           handleUpdateSettings({ einkFlash: !settings.einkFlash });
         }
       } else if (sysTab === 'themes') {
-        // Left/Right switches theme sub-tab (PRESETS / CHASSIS / SCREEN)
         setThemeSubTab((prev) => cycleItem(THEME_SUB_TABS, prev, delta));
         setSysCursor(0);
         triggerEInkFlash();
@@ -658,6 +693,10 @@ export const App: React.FC = () => {
           handleUpdateSettings({ tiltLightEnabled: !settings.tiltLightEnabled });
         } else if (sysCursor === 1) {
           handleRequestMotionPermission();
+        } else if (sysCursor === 2) {
+          setScreenMode('read');
+          setTutorialStep(0);
+          triggerEInkFlash();
         }
       }
     },
@@ -671,12 +710,17 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Confirm / Activate highlighted item via physical [A] or [RET]
+  // Confirm / Activate highlighted item via physical OK or ↵
   const handleButtonA = useCallback(() => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
       triggerEInkFlash();
+      return;
+    }
+
+    if (tutorialStep !== null) {
+      advanceTutorial();
       return;
     }
 
@@ -749,6 +793,8 @@ export const App: React.FC = () => {
   }, [
     isSleeping,
     triggerEInkFlash,
+    tutorialStep,
+    advanceTutorial,
     screenMode,
     goToPageOpen,
     goToPageInput,
@@ -779,12 +825,17 @@ export const App: React.FC = () => {
     adjustSysRow,
   ]);
 
-  // Back / Cancel via physical [B] or [ESC]
+  // Back / Cancel via physical BACK or ESC
   const handleButtonB = useCallback(() => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
       triggerEInkFlash();
+      return;
+    }
+
+    if (tutorialStep !== null) {
+      dismissTutorial();
       return;
     }
 
@@ -816,6 +867,8 @@ export const App: React.FC = () => {
   }, [
     isSleeping,
     triggerEInkFlash,
+    tutorialStep,
+    dismissTutorial,
     screenMode,
     goToPageOpen,
     commitPage,
@@ -824,13 +877,19 @@ export const App: React.FC = () => {
     selectedCatalogBook,
   ]);
 
-  // Directional Pad (D-PAD ▲ ▼ ◀ ▶) — drives all menu navigation & value adjustment
+  // Directional Arrows (▲ ▼ ◀ ▶) — drives all menu navigation & value adjustment
   const handleDpad = useCallback(
     (dir: 'up' | 'down' | 'left' | 'right') => {
       if (isSleeping) {
         setIsSleeping(false);
         audioEngine.playStartup();
         triggerEInkFlash();
+        return;
+      }
+
+      if (tutorialStep !== null) {
+        if (dir === 'right' || dir === 'down') advanceTutorial();
+        else retreatTutorial();
         return;
       }
 
@@ -861,17 +920,20 @@ export const App: React.FC = () => {
           return;
         }
 
-        // Left / Right in LIB > CATALOG adjusts Collection (row 0), A–Z Letter (row 1), or Pagination row
         if (libTab === 'catalog') {
           if (libCursor === 0) {
             setCollectionIndex(
-              (i) => (i + (dir === 'right' ? 1 : -1) + GUTENBERG_COLLECTIONS.length) % GUTENBERG_COLLECTIONS.length
+              (i) =>
+                (i + (dir === 'right' ? 1 : -1) + GUTENBERG_COLLECTIONS.length) %
+                GUTENBERG_COLLECTIONS.length
             );
             return;
           }
           if (libCursor === 1) {
             setLetterIndex(
-              (i) => (i + (dir === 'right' ? 1 : -1) + ALPHABET_FILTERS.length) % ALPHABET_FILTERS.length
+              (i) =>
+                (i + (dir === 'right' ? 1 : -1) + ALPHABET_FILTERS.length) %
+                ALPHABET_FILTERS.length
             );
             return;
           }
@@ -887,7 +949,6 @@ export const App: React.FC = () => {
           }
         }
 
-        // Otherwise Left / Right switches LIB tabs cleanly
         const nextTab = cycleItem(LIB_TABS, libTab, dir === 'right' ? 1 : -1);
         setLibTab(nextTab);
         setLibCursor(nextTab === 'catalog' ? 2 : 0);
@@ -910,6 +971,9 @@ export const App: React.FC = () => {
     [
       isSleeping,
       triggerEInkFlash,
+      tutorialStep,
+      advanceTutorial,
+      retreatTutorial,
       screenMode,
       commitPage,
       currentPage,
@@ -931,12 +995,16 @@ export const App: React.FC = () => {
     ]
   );
 
-  // PREV / NEXT paddles: pages in READ, top-level tabs in LIB & SYS
+  // PREV / NEXT paddles: pages in READ, tutorial cards in Briefing, top-level tabs in LIB & SYS
   const handlePrevPaddle = useCallback(() => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
       triggerEInkFlash();
+      return;
+    }
+    if (tutorialStep !== null) {
+      retreatTutorial();
       return;
     }
     if (screenMode === 'read') {
@@ -952,13 +1020,27 @@ export const App: React.FC = () => {
       setSysCursor(0);
       triggerEInkFlash();
     }
-  }, [isSleeping, triggerEInkFlash, screenMode, commitPage, currentPage, isDualSpread, libTab]);
+  }, [
+    isSleeping,
+    triggerEInkFlash,
+    tutorialStep,
+    retreatTutorial,
+    screenMode,
+    commitPage,
+    currentPage,
+    isDualSpread,
+    libTab,
+  ]);
 
   const handleNextPaddle = useCallback(() => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
       triggerEInkFlash();
+      return;
+    }
+    if (tutorialStep !== null) {
+      advanceTutorial();
       return;
     }
     if (screenMode === 'read') {
@@ -974,12 +1056,27 @@ export const App: React.FC = () => {
       setSysCursor(0);
       triggerEInkFlash();
     }
-  }, [isSleeping, triggerEInkFlash, screenMode, commitPage, currentPage, isDualSpread, libTab]);
+  }, [
+    isSleeping,
+    triggerEInkFlash,
+    tutorialStep,
+    advanceTutorial,
+    screenMode,
+    commitPage,
+    currentPage,
+    isDualSpread,
+    libTab,
+  ]);
 
-  // Horizontal Knurled Page Roller: pages in READ, silky list scroll in LIB & SYS
+  // Horizontal Knurled Page Roller: pages in READ, tutorial cards in Briefing, cursor scroll in LIB & SYS
   const handleRollerStep = useCallback(
     (delta: number) => {
       if (isSleeping) return;
+      if (tutorialStep !== null) {
+        if (delta > 0) advanceTutorial();
+        else retreatTutorial();
+        return;
+      }
       if (screenMode === 'read') {
         const scaled = isDualSpread ? delta * 2 : delta;
         commitPage(currentPage + scaled, Math.abs(delta) === 1 && !isDualSpread);
@@ -991,7 +1088,18 @@ export const App: React.FC = () => {
         setSysCursor((c) => Math.max(0, Math.min(max, c + (delta > 0 ? 1 : -1))));
       }
     },
-    [isSleeping, screenMode, isDualSpread, commitPage, currentPage, getLibMaxIndex, getSysMaxIndex]
+    [
+      isSleeping,
+      tutorialStep,
+      advanceTutorial,
+      retreatTutorial,
+      screenMode,
+      isDualSpread,
+      commitPage,
+      currentPage,
+      getLibMaxIndex,
+      getSysMaxIndex,
+    ]
   );
 
   // Top Bar LIB / SYS / PWR toggles
@@ -999,6 +1107,10 @@ export const App: React.FC = () => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
+    }
+    if (tutorialStep !== null) {
+      storageService.setTutorialSeen();
+      setTutorialStep(null);
     }
     setGoToPageOpen(false);
     setScreenMode((m) => {
@@ -1009,12 +1121,16 @@ export const App: React.FC = () => {
       return next;
     });
     triggerEInkFlash();
-  }, [isSleeping, libTab, triggerEInkFlash]);
+  }, [isSleeping, tutorialStep, libTab, triggerEInkFlash]);
 
   const handleToggleSys = useCallback(() => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
+    }
+    if (tutorialStep !== null) {
+      storageService.setTutorialSeen();
+      setTutorialStep(null);
     }
     setGoToPageOpen(false);
     setScreenMode((m) => {
@@ -1023,7 +1139,7 @@ export const App: React.FC = () => {
       return next;
     });
     triggerEInkFlash();
-  }, [isSleeping, triggerEInkFlash]);
+  }, [isSleeping, tutorialStep, triggerEInkFlash]);
 
   const handleTogglePower = useCallback(() => {
     audioEngine.unlock(false);
@@ -1056,6 +1172,11 @@ export const App: React.FC = () => {
 
       if (action.type === 'enter') {
         handleButtonA();
+        return;
+      }
+
+      if (action.type === 'back') {
+        handleButtonB();
         return;
       }
 
@@ -1182,9 +1303,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleHardwareKey, handleButtonA, handleButtonB, handleDpad]);
 
+  const readPercent = Math.min(
+    100,
+    Math.max(1, Math.round(((currentPage + (isDualSpread ? 2 : 1)) / Math.max(1, pages.length)) * 100))
+  );
+
   return (
     <>
-      {/* Hidden EPUB file picker triggered from hardware [A] / [RET] inside LIB > EPUB */}
+      {/* Hidden EPUB file picker triggered from hardware OK / ↵ inside LIB > EPUB */}
       <input
         ref={epubInputRef}
         type="file"
@@ -1206,6 +1332,8 @@ export const App: React.FC = () => {
         isSleeping={isSleeping}
         currentPage={currentPage}
         totalPages={pages.length}
+        readPercent={readPercent}
+        odometerMode={odometerMode}
         isBookmarked={isCurrentBookmarked}
         onToggleLib={handleToggleLib}
         onToggleSys={handleToggleSys}
@@ -1216,14 +1344,9 @@ export const App: React.FC = () => {
         onToggleMark={handleToggleMark}
         onOdometerClick={() => {
           audioEngine.unlock(false);
-          audioEngine.playKeyTap('action');
-          if (screenMode !== 'read') setScreenMode('read');
-          setGoToPageOpen((o) => !o);
-          setGoToPageInput('');
+          audioEngine.playModeClick();
+          setOdometerMode((m) => (m === 'percent' ? 'page' : 'percent'));
         }}
-        onDpad={handleDpad}
-        onButtonA={handleButtonA}
-        onButtonB={handleButtonB}
         onKeyboardAction={handleHardwareKey}
       >
         <EInkScreen
@@ -1259,6 +1382,7 @@ export const App: React.FC = () => {
           catalogHasPrev={catalogHasPrev}
           selectedCatalogBook={selectedCatalogBook}
           transferState={transferState}
+          tutorialStep={tutorialStep}
           motionStatus={motionStatus}
         />
       </Chassis>

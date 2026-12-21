@@ -10,6 +10,7 @@ const SETTINGS_KEY = 'folio01_settings_v1';
 const PROGRESS_KEY = 'folio01_progress_v1';
 const BOOKMARKS_KEY = 'folio01_bookmarks_v1';
 const LAST_BOOK_KEY = 'folio01_last_book_v1';
+const ONBOARDED_KEY = 'folio01_onboarded_v1';
 
 const DB_NAME = 'folio01_archive_db';
 const DB_VERSION = 1;
@@ -83,6 +84,22 @@ class FolioStorageService {
   public saveLastBookId(bookId: string): void {
     try {
       localStorage.setItem(LAST_BOOK_KEY, bookId);
+    } catch {
+      // ignore
+    }
+  }
+
+  public hasSeenTutorial(): boolean {
+    try {
+      return localStorage.getItem(ONBOARDED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  public setTutorialSeen(): void {
+    try {
+      localStorage.setItem(ONBOARDED_KEY, '1');
     } catch {
       // ignore
     }

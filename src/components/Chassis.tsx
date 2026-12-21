@@ -14,6 +14,8 @@ interface ChassisProps {
   isSleeping: boolean;
   currentPage: number;
   totalPages: number;
+  readPercent: number;
+  odometerMode: 'percent' | 'page';
   isBookmarked: boolean;
   onToggleLib: () => void;
   onToggleSys: () => void;
@@ -23,9 +25,6 @@ interface ChassisProps {
   onRollerStep: (delta: number) => void;
   onToggleMark: () => void;
   onOdometerClick: () => void;
-  onDpad: (dir: 'up' | 'down' | 'left' | 'right') => void;
-  onButtonA: () => void;
-  onButtonB: () => void;
   onKeyboardAction: (action: HardwareKeyAction) => void;
   children: React.ReactNode;
 }
@@ -44,7 +43,6 @@ const TranslucentPcbOverlay: React.FC = () => (
       </pattern>
     </defs>
     <rect width="420" height="820" fill="url(#pcb-grid)" />
-    {/* Copper traces */}
     <g stroke="#7bc4a4" strokeWidth="1.2" fill="none" opacity="0.6">
       <path d="M 38 40 L 38 110 L 72 144 L 72 280" />
       <path d="M 46 40 L 46 106 L 80 140 L 80 280" />
@@ -54,7 +52,6 @@ const TranslucentPcbOverlay: React.FC = () => (
       <path d="M 64 570 L 136 570 L 160 594 L 280 594" />
       <path d="M 110 640 L 110 760 L 150 790 L 290 790" />
     </g>
-    {/* Main MCU silhouette */}
     <g transform="translate(152, 608)" opacity="0.72">
       <rect width="74" height="58" rx="3" fill="#11161c" stroke="#9ab4c8" strokeWidth="1" />
       <text x="10" y="24" fill="#9ab4c8" fontSize="8" fontFamily="monospace">
@@ -63,22 +60,9 @@ const TranslucentPcbOverlay: React.FC = () => (
       <text x="10" y="38" fill="#7bc4a4" fontSize="6.5" fontFamily="monospace">
         ARM-EINK REV.4
       </text>
-      {Array.from({ length: 8 }).map((_, i) => (
-        <React.Fragment key={i}>
-          <rect x={8 + i * 8} y="-4" width="3" height="4" fill="#d8b97c" />
-          <rect x={8 + i * 8} y="58" width="3" height="4" fill="#d8b97c" />
-        </React.Fragment>
-      ))}
     </g>
-    {/* Flat flex ribbon from display to logic board */}
     <rect x="176" y="470" width="68" height="120" fill="#c97d3b" opacity="0.24" />
-    {/* Electrolytic capacitors & screw standoffs */}
-    <circle cx="30" cy="30" r="8" fill="none" stroke="#c8d6e2" strokeWidth="1.5" opacity="0.5" />
-    <circle cx="390" cy="30" r="8" fill="none" stroke="#c8d6e2" strokeWidth="1.5" opacity="0.5" />
-    <circle cx="30" cy="790" r="8" fill="none" stroke="#c8d6e2" strokeWidth="1.5" opacity="0.5" />
-    <circle cx="390" cy="790" r="8" fill="none" stroke="#c8d6e2" strokeWidth="1.5" opacity="0.5" />
     <circle cx="332" cy="638" r="14" fill="#182028" stroke="#95b0c7" strokeWidth="1.2" opacity="0.6" />
-    <circle cx="332" cy="638" r="6" fill="#2b3845" opacity="0.6" />
     <circle cx="84" cy="634" r="11" fill="#182028" stroke="#95b0c7" strokeWidth="1.2" opacity="0.6" />
   </svg>
 );
@@ -92,6 +76,8 @@ export const Chassis: React.FC<ChassisProps> = ({
   isSleeping,
   currentPage,
   totalPages,
+  readPercent,
+  odometerMode,
   isBookmarked,
   onToggleLib,
   onToggleSys,
@@ -101,15 +87,11 @@ export const Chassis: React.FC<ChassisProps> = ({
   onRollerStep,
   onToggleMark,
   onOdometerClick,
-  onDpad,
-  onButtonA,
-  onButtonB,
   onKeyboardAction,
   children,
 }) => {
   const deviceRef = useRef<HTMLDivElement>(null);
 
-  // Dynamic specular reflection driven by DeviceOrientationEvent (mobile tilt) + pointer parallax (desktop)
   useEffect(() => {
     const root = document.documentElement;
     if (!tiltLightEnabled) {
@@ -153,156 +135,53 @@ export const Chassis: React.FC<ChassisProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const speakerDots = Math.max(18, Math.min(64, Math.floor((viewportWidth - 64) / 14)));
+  const speakerCols = Math.max(34, Math.min(96, Math.floor((viewportWidth - 36) / 7)));
 
-  const renderTactileActionCluster = () => (
-    <div className="flex items-center justify-between gap-2.5 px-0.5">
-      {/* Left: Tactile Cross D-Pad */}
-      <div className="dpad-well" role="group" aria-label="Directional Pad">
+  const renderActionDeck = () => (
+    <div className="grid grid-cols-[1.15fr_1.15fr_0.92fr] gap-2.5">
+      <div className="hw-paddle-well">
         <button
-          id="hw-dpad-up"
+          id="hw-paddle-prev"
           type="button"
-          className="dpad-arm dpad-up"
-          aria-label="D-Pad Up"
+          className="hw-paddle"
           onClick={() => {
             audioEngine.unlock(false);
-            audioEngine.playKeyTap('action');
-            onDpad('up');
+            audioEngine.playPaddle('prev');
+            onPrevPage();
           }}
         >
-          ▲
-        </button>
-        <button
-          id="hw-dpad-left"
-          type="button"
-          className="dpad-arm dpad-left"
-          aria-label="D-Pad Left"
-          onClick={() => {
-            audioEngine.unlock(false);
-            audioEngine.playKeyTap('action');
-            onDpad('left');
-          }}
-        >
-          ◀
-        </button>
-        <div className="dpad-center" aria-hidden="true" />
-        <button
-          id="hw-dpad-right"
-          type="button"
-          className="dpad-arm dpad-right"
-          aria-label="D-Pad Right"
-          onClick={() => {
-            audioEngine.unlock(false);
-            audioEngine.playKeyTap('action');
-            onDpad('right');
-          }}
-        >
-          ▶
-        </button>
-        <button
-          id="hw-dpad-down"
-          type="button"
-          className="dpad-arm dpad-down"
-          aria-label="D-Pad Down"
-          onClick={() => {
-            audioEngine.unlock(false);
-            audioEngine.playKeyTap('action');
-            onDpad('down');
-          }}
-        >
-          ▼
+          <span>◀</span>
+          <span>PREV</span>
         </button>
       </div>
 
-      {/* Center: PREV / NEXT Paddles + Wide Backlit Amber MARK */}
-      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-        <div className="grid grid-cols-2 gap-1.5">
-          <div className="hw-paddle-well">
-            <button
-              id="hw-paddle-prev"
-              type="button"
-              className="hw-paddle !h-[clamp(27px,3.5dvh,38px)]"
-              onClick={() => {
-                audioEngine.unlock(false);
-                audioEngine.playPaddle('prev');
-                onPrevPage();
-              }}
-            >
-              <span>◀</span>
-              <span>PREV</span>
-            </button>
-          </div>
-
-          <div className="hw-paddle-well">
-            <button
-              id="hw-paddle-next"
-              type="button"
-              className="hw-paddle !h-[clamp(27px,3.5dvh,38px)]"
-              onClick={() => {
-                audioEngine.unlock(false);
-                audioEngine.playPaddle('next');
-                onNextPage();
-              }}
-            >
-              <span>NEXT</span>
-              <span>▶</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="hw-paddle-well">
-          <button
-            id="hw-btn-mark"
-            type="button"
-            className={`hw-mark-btn !h-[clamp(26px,3.3dvh,36px)] ${isBookmarked ? 'is-marked' : ''}`}
-            onClick={onToggleMark}
-            aria-pressed={isBookmarked}
-          >
-            <span>{isBookmarked ? '★' : '☆'}</span>
-            <span>MARK</span>
-          </button>
-        </div>
+      <div className="hw-paddle-well">
+        <button
+          id="hw-paddle-next"
+          type="button"
+          className="hw-paddle"
+          onClick={() => {
+            audioEngine.unlock(false);
+            audioEngine.playPaddle('next');
+            onNextPage();
+          }}
+        >
+          <span>NEXT</span>
+          <span>▶</span>
+        </button>
       </div>
 
-      {/* Right: Classic Handheld B (Back) & A (Select) Round Buttons */}
-      <div className="ab-cluster" role="group" aria-label="Menu Action Buttons">
-        <div className="ab-slot ab-slot-b">
-          <div className="ab-well">
-            <button
-              id="hw-btn-b"
-              type="button"
-              className="ab-btn ab-btn-b"
-              aria-label="B Back Button"
-              onClick={() => {
-                audioEngine.unlock(false);
-                audioEngine.playModeClick();
-                onButtonB();
-              }}
-            >
-              B
-            </button>
-          </div>
-          <span className="ab-label">BACK</span>
-        </div>
-
-        <div className="ab-slot ab-slot-a">
-          <div className="ab-well ab-well-a">
-            <button
-              id="hw-btn-a"
-              type="button"
-              className="ab-btn ab-btn-a"
-              aria-label="A Select Button"
-              onClick={() => {
-                audioEngine.unlock(false);
-                audioEngine.playModeClick();
-                onButtonA();
-              }}
-            >
-              A
-            </button>
-          </div>
-          <span className="ab-label">OK</span>
-        </div>
+      <div className="hw-paddle-well">
+        <button
+          id="hw-btn-mark"
+          type="button"
+          className={`hw-mark-btn ${isBookmarked ? 'is-marked' : ''}`}
+          onClick={onToggleMark}
+          aria-pressed={isBookmarked}
+        >
+          <span>{isBookmarked ? '◉' : '○'}</span>
+          <span>MARK</span>
+        </button>
       </div>
     </div>
   );
@@ -314,164 +193,193 @@ export const Chassis: React.FC<ChassisProps> = ({
         className={`folio-device ${isLandscapeFolio ? 'is-landscape-folio' : ''}`}
         aria-label="FOLIO-01 Hardware E-Reader"
       >
-        {/* Physical surface overlays */}
+        {/* Multi-scale physical polymer grit, brushed metal, PCB silhouette, and tilt sheen */}
         {chassisTheme === 'atomic-translucent' && <TranslucentPcbOverlay />}
         <div className="chassis-brushed" aria-hidden="true" />
         <div className="chassis-grain" aria-hidden="true" />
+        <div className="chassis-grit-vignette" aria-hidden="true" />
         <div className="chassis-specular" aria-hidden="true" />
 
         {/* ================================================================
-            1. TOP HARDWARE BAR
+            1. TOP HARDWARE BAR (EXACT REFERENCE SILHOUETTE)
            ================================================================ */}
-        <header className="relative z-10 flex items-center justify-between gap-2 pb-1.5 px-0.5 hw-noselect shrink-0">
-          <div className="flex items-baseline gap-2 min-w-0">
+        <header className="relative z-10 flex items-center justify-between gap-2 pb-1.5 hw-noselect shrink-0">
+          <div className="flex flex-col leading-tight min-w-0">
             <h1
-              className="m-0 text-[12px] sm:text-[13px] font-bold tracking-[0.18em] hw-engraved shrink-0"
+              className="m-0 text-[13px] sm:text-[15px] font-bold tracking-[0.14em] hw-engraved"
               style={{ color: 'var(--chassis-ink)' }}
             >
               FOLIO-01
             </h1>
             <span
-              className="text-[9px] font-medium tracking-[0.14em] hw-engraved truncate hidden xs:inline sm:inline"
+              className="text-[8px] sm:text-[9px] font-medium tracking-[0.14em] hw-engraved truncate"
               style={{ color: 'var(--chassis-ink-muted)' }}
             >
               GUTENBERG // ARCHIVE
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              id="hw-btn-lib"
-              type="button"
-              onClick={() => {
-                audioEngine.unlock(false);
-                audioEngine.playModeClick();
-                onToggleLib();
-              }}
-              className={`hw-top-btn ${screenMode === 'lib' && !isSleeping ? 'is-active' : ''}`}
-              aria-pressed={screenMode === 'lib'}
-            >
-              <span className="hw-led-pip" />
-              LIB
-            </button>
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Recessed LIB | ☀ SYS dual toggle module */}
+            <div className="top-mode-well" role="group" aria-label="Library and System Toggles">
+              <button
+                id="hw-btn-lib"
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock(false);
+                  audioEngine.playModeClick();
+                  onToggleLib();
+                }}
+                className={`top-mode-btn ${screenMode === 'lib' && !isSleeping ? 'is-active' : ''}`}
+                aria-pressed={screenMode === 'lib'}
+              >
+                LIB
+              </button>
 
-            <button
-              id="hw-btn-sys"
-              type="button"
-              onClick={() => {
-                audioEngine.unlock(false);
-                audioEngine.playModeClick();
-                onToggleSys();
-              }}
-              className={`hw-top-btn ${screenMode === 'sys' && !isSleeping ? 'is-active' : ''}`}
-              aria-pressed={screenMode === 'sys'}
-            >
-              <span className="hw-led-pip" />
-              SYS
-            </button>
+              <button
+                id="hw-btn-sys"
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock(false);
+                  audioEngine.playModeClick();
+                  onToggleSys();
+                }}
+                className={`top-mode-btn is-dark ${screenMode === 'sys' && !isSleeping ? 'is-active' : ''}`}
+                aria-pressed={screenMode === 'sys'}
+              >
+                <span>☀</span>
+                <span>SYS</span>
+              </button>
+            </div>
 
+            {/* Glowing Amber PWR LED Jewel + engraved micro-label underneath */}
             <button
               id="hw-btn-pwr"
               type="button"
               onClick={onTogglePower}
               title={isSleeping ? 'Power On FOLIO-01' : 'Sleep / Wake FOLIO-01'}
-              className="flex items-center gap-1.5 pl-1.5 pr-1 py-1 bg-transparent border-0 cursor-pointer focus:outline-none"
+              className="flex flex-col items-center gap-1 p-0.5 bg-transparent border-0 cursor-pointer focus:outline-none"
               aria-label={isSleeping ? 'Wake device' : 'Sleep device'}
             >
               <span
-                className="text-[8px] font-bold tracking-[0.16em] hw-engraved"
+                className={`pwr-jewel ${isSleeping ? 'is-sleeping' : ''} ${isBusy && !isSleeping ? 'is-pulsing' : ''}`}
+              />
+              <span
+                className="text-[7px] font-bold tracking-[0.16em] hw-engraved leading-none"
                 style={{ color: 'var(--chassis-ink-muted)' }}
               >
                 PWR
               </span>
-              <span
-                className={`pwr-jewel ${isSleeping ? 'is-sleeping' : ''} ${isBusy && !isSleeping ? 'is-pulsing' : ''}`}
-              />
             </button>
           </div>
         </header>
 
+        {/* Full-bleed top housing seam */}
+        <div className="relative z-10 mb-2 hw-seam-full" aria-hidden="true" />
+
         {/* ================================================================
-            2. DEEPLY RECESSED RETRO OPTICAL DISPLAY WELL (NON-TOUCH)
+            2. SCULPTED MOLDED NON-TOUCH RETRO LCD DISPLAY WELL
            ================================================================ */}
         <section className="relative z-10 flex-1 min-h-0 flex flex-col">
-          <div className="eink-bezel-outer">
-            <div className="eink-bezel-inner">
-              {children}
-              <div className="eink-bezel-chin" aria-hidden="true">
-                <span>DOT-MATRIX LCD · 167 DPI</span>
-                <span>FOLIO-01 // NON-TOUCH</span>
-              </div>
-            </div>
+          <div className="screen-molded-well">
+            <div className="screen-frame-rim">{children}</div>
             <div className="eink-bezel-sheen" aria-hidden="true" />
           </div>
         </section>
 
-        {/* Machined casing seam below display */}
-        <div className="relative z-10 my-1.5 hw-seam" aria-hidden="true" />
-
         {/* ================================================================
-            3–5. TACTILE CONTROL DECK (Responsive Portrait vs Landscape Folio)
+            3–5. UNCLUTTERED HARDWARE CONTROL DECK
            ================================================================ */}
         {isLandscapeFolio ? (
           /* iPad / Desktop Landscape — Two-Page Folio Console Deck */
-          <section className="relative z-10 shrink-0 grid grid-cols-[1.08fr_2px_1fr] gap-3 items-end hw-noselect">
-            {/* Left Console Wing: Roller + Odometer + D-Pad / Paddles / B-A Cluster */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-end gap-2.5">
-                <PageRoller
-                  onStep={onRollerStep}
-                  totalPages={totalPages}
-                  currentPage={currentPage}
-                  disabled={isSleeping}
-                />
-                <Odometer value={currentPage + 1} onClick={onOdometerClick} />
+          <>
+            <div className="relative z-10 my-2 hw-seam-full" aria-hidden="true" />
+            <section className="relative z-10 shrink-0 grid grid-cols-[1fr_2px_1.15fr] gap-4 items-center hw-noselect">
+              {/* Left Console Wing: Roller + % Odometer + Action Deck */}
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-start gap-3">
+                  <PageRoller
+                    onStep={onRollerStep}
+                    totalPages={totalPages}
+                    currentPage={currentPage}
+                    disabled={isSleeping}
+                  />
+                  <Odometer
+                    percent={readPercent}
+                    pageNumber={currentPage + 1}
+                    mode={odometerMode}
+                    onClick={onOdometerClick}
+                  />
+                </div>
+                {renderActionDeck()}
               </div>
-              {renderTactileActionCluster()}
-            </div>
 
-            {/* Vertical Machined Seam */}
-            <div
-              className="self-stretch w-[2px]"
-              style={{
-                background:
-                  'linear-gradient(90deg, var(--chassis-seam) 0%, var(--chassis-seam) 50%, var(--chassis-seam-hi) 50%, var(--chassis-seam-hi) 100%)',
-              }}
-              aria-hidden="true"
-            />
+              {/* Vertical Machined Seam */}
+              <div
+                className="self-stretch w-[2px]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, var(--chassis-seam) 0%, var(--chassis-seam) 50%, var(--chassis-seam-hi) 50%, var(--chassis-seam-hi) 100%)',
+                }}
+                aria-hidden="true"
+              />
 
-            {/* Right Console Wing: Kindle-Style Mini Chicklet Keyboard */}
-            <MiniKeyboard onKey={onKeyboardAction} compact />
-          </section>
+              {/* Right Console Wing: Sculpted Oval-Pill Kindle Keyboard */}
+              <MiniKeyboard onKey={onKeyboardAction} />
+            </section>
+          </>
         ) : (
-          /* Portrait Phone / iPad Handheld Deck */
-          <section className="relative z-10 shrink-0 flex flex-col gap-1.5 hw-noselect">
-            {/* Row 1: Horizontal Knurled Page Roller + Mechanical Odometer */}
-            <div className="flex items-end gap-2">
+          /* Portrait Phone / iPad Handheld Deck — EXACT Reference Proportions */
+          <section className="relative z-10 shrink-0 flex flex-col hw-noselect">
+            {/* Roller + Mechanical % Read Odometer */}
+            <div className="flex items-start gap-3 pt-2.5 pb-2">
               <PageRoller
                 onStep={onRollerStep}
                 totalPages={totalPages}
                 currentPage={currentPage}
                 disabled={isSleeping}
               />
-              <Odometer value={currentPage + 1} onClick={onOdometerClick} />
+              <Odometer
+                percent={readPercent}
+                pageNumber={currentPage + 1}
+                mode={odometerMode}
+                onClick={onOdometerClick}
+              />
             </div>
 
-            {/* Row 2: D-Pad + PREV/NEXT/MARK + B/A Menu Buttons */}
-            {renderTactileActionCluster()}
+            <div className="my-1.5 hw-seam-full" aria-hidden="true" />
 
-            {/* Row 3: Original-Kindle-Style Mini Chicklet Keyboard */}
-            <MiniKeyboard onKey={onKeyboardAction} />
+            {/* Action Deck: PREV | NEXT | MARK */}
+            <div className="py-1">{renderActionDeck()}</div>
+
+            <div className="my-1.5 hw-seam-full" aria-hidden="true" />
+
+            {/* Iconic Sculpted Oval-Pill Kindle Keyboard with Inverted-T Arrows & BACK/OK */}
+            <div className="pt-1 pb-1">
+              <MiniKeyboard onKey={onKeyboardAction} />
+            </div>
           </section>
         )}
 
         {/* ================================================================
-            6. BOTTOM PERFORATED SPEAKER GRILLE
+            6. ENGRAVED MODEL LINE & 3-ROW PERFORATED SPEAKER GRILLE
            ================================================================ */}
-        <footer className="relative z-10 speaker-grille hw-noselect" aria-hidden="true">
-          {Array.from({ length: speakerDots }).map((_, i) => (
-            <span key={i} className="speaker-dot" />
-          ))}
+        <footer className="relative z-10 pt-1 hw-noselect shrink-0" aria-hidden="true">
+          <div
+            className="text-[7px] sm:text-[8px] font-semibold tracking-[0.14em] hw-engraved mb-1"
+            style={{ color: 'var(--chassis-ink-muted)' }}
+          >
+            FOLIO-01 · HANDHELD E-READER // ARCHIVE SYSTEM
+          </div>
+          <div className="speaker-grille-3row">
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="speaker-row">
+                {Array.from({ length: speakerCols }).map((_, col) => (
+                  <span key={col} className="speaker-dot" />
+                ))}
+              </div>
+            ))}
+          </div>
         </footer>
       </main>
     </div>
