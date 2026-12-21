@@ -1,0 +1,22 @@
+# Dependencies & build artifacts
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.env
+.env.*
+
+# Home directory / sandbox dotfiles (keep git repo strictly scoped to FOLIO-01)
+.android/
+.bash_logout
+.bashrc
+.cache/
+.config/
+.gemini/
+.gradle/
+.local/
+.npm/
+.profile
+upload/
+photo-1.jpg

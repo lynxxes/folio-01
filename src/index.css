@@ -1,0 +1,726 @@
+@import "tailwindcss";
+
+:root {
+  --light-x: 34%;
+  --light-y: 22%;
+  --font-serif: 'Crimson Pro', 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  --font-hw: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #141416;
+  color: var(--chassis-ink, #3b3730);
+  font-family: var(--font-hw);
+  -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
+}
+
+/* Lock hardware chrome against accidental text selection */
+.hw-noselect {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ==========================================================================
+   PHYSICAL CHASSIS SHELL & SURFACE TEXTURES
+   ========================================================================== */
+.folio-stage {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  background: var(--chassis-bg-deep, #141416);
+  overflow: hidden;
+}
+
+.folio-device {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(
+    168deg,
+    var(--chassis-bg) 0%,
+    var(--chassis-bg-2) 56%,
+    var(--chassis-bg-deep) 100%
+  );
+  color: var(--chassis-ink);
+  overflow: hidden;
+  padding-top: max(clamp(6px, 1.1dvh, 14px), env(safe-area-inset-top));
+  padding-bottom: max(clamp(4px, 0.8dvh, 10px), env(safe-area-inset-bottom));
+  padding-left: max(clamp(10px, 1.8vw, 24px), env(safe-area-inset-left));
+  padding-right: max(clamp(10px, 1.8vw, 24px), env(safe-area-inset-right));
+  box-shadow:
+    inset 0 1.5px 0 var(--chassis-edge-hi),
+    inset 0 -2px 5px var(--chassis-edge-lo),
+    inset 1px 0 0 var(--chassis-edge-hi),
+    inset -1px 0 0 var(--chassis-edge-lo);
+  transition: background 240ms ease, color 200ms ease;
+}
+
+/* Fluid hardware dimensions that scale smoothly from iPhone -> iPad Portrait -> iPad Pro Landscape -> 4K */
+:root {
+  --hw-roller-h: clamp(32px, 4.3dvh, 48px);
+  --hw-odo-h: clamp(36px, 4.7dvh, 52px);
+  --hw-odo-w: clamp(16px, 2.1vw, 24px);
+  --hw-paddle-h: clamp(34px, 4.4dvh, 48px);
+  --hw-key-h: clamp(24px, 3.35dvh, 42px);
+  --hw-key-font: clamp(10px, 1.35vmin, 15px);
+}
+
+/* iPad & Tablet Portrait: extra generous screen with comfortable thumb-reach hardware deck */
+@media (min-width: 680px) and (orientation: portrait) {
+  :root {
+    --hw-roller-h: clamp(38px, 4.2dvh, 52px);
+    --hw-odo-h: clamp(42px, 4.6dvh, 56px);
+    --hw-odo-w: clamp(20px, 2.5vw, 28px);
+    --hw-paddle-h: clamp(40px, 4.3dvh, 54px);
+    --hw-key-h: clamp(30px, 3.2dvh, 44px);
+    --hw-key-font: clamp(11px, 1.4vmin, 15px);
+  }
+}
+
+/* iPad & Desktop Landscape — Two-Page Folio Console Mode */
+@media (min-width: 720px) and (orientation: landscape) {
+  :root {
+    --hw-roller-h: clamp(32px, 4.8dvh, 48px);
+    --hw-odo-h: clamp(36px, 5.2dvh, 52px);
+    --hw-odo-w: clamp(17px, 1.8vw, 25px);
+    --hw-paddle-h: clamp(34px, 4.8dvh, 48px);
+    --hw-key-h: clamp(23px, 3.3dvh, 38px);
+    --hw-key-font: clamp(10px, 1.3vmin, 14px);
+  }
+}
+
+/* Procedural bead-blasted polymer/metal grain overlay */
+.chassis-grain {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  opacity: var(--grain-opacity, 0.08);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* Brushed metallic satin striations for Brushed Brass chassis */
+[data-chassis='brushed-brass'] .chassis-brushed {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  opacity: 0.22;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 240, 200, 0.16) 0px,
+    rgba(255, 240, 200, 0.16) 1px,
+    rgba(40, 24, 8, 0.18) 1px,
+    rgba(40, 24, 8, 0.18) 2.5px
+  );
+  mix-blend-mode: soft-light;
+}
+
+/* Tilt & Mouse-Parallax Specular Reflection Layer */
+.chassis-specular {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  opacity: var(--specular-opacity, 0.2);
+  background: radial-gradient(
+    ellipse 62% 48% at var(--light-x) var(--light-y),
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.12) 38%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  mix-blend-mode: soft-light;
+  transition: opacity 220ms ease;
+}
+
+/* Machined Seam Divider */
+.hw-seam {
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(
+    180deg,
+    var(--chassis-seam) 0%,
+    var(--chassis-seam) 50%,
+    var(--chassis-seam-hi) 50%,
+    var(--chassis-seam-hi) 100%
+  );
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   TOP BAR & PWR LED JEWEL
+   ========================================================================== */
+.hw-engraved {
+  font-family: var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 var(--chassis-seam-hi);
+}
+
+.hw-top-btn {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--paddle-bg-top) 0%, var(--paddle-bg) 100%);
+  color: var(--paddle-ink);
+  border: 1px solid var(--chassis-seam);
+  box-shadow:
+    0 2px 0 var(--well-shadow),
+    0 3px 4px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 var(--chassis-edge-hi);
+  cursor: pointer;
+  transition: transform 70ms ease, box-shadow 70ms ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hw-top-btn:active,
+.hw-top-btn.is-active {
+  transform: translateY(1.5px);
+  box-shadow:
+    0 0.5px 0 var(--well-shadow),
+    inset 0 2px 4px rgba(0, 0, 0, 0.28);
+}
+
+.hw-led-pip {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.5);
+  transition: background 150ms ease, box-shadow 150ms ease;
+}
+
+.hw-top-btn.is-active .hw-led-pip {
+  background: #ff9d3b;
+  box-shadow: 0 0 6px #ff8c24, inset 0 0 2px #fff2cc;
+}
+
+.pwr-jewel {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #ffe6a3 0%, #f59429 45%, #8c3f09 100%);
+  box-shadow:
+    0 0 0 2px var(--well-bg),
+    0 0 8px rgba(245, 148, 41, 0.72),
+    inset 0 1px 1px rgba(255, 255, 255, 0.6);
+  transition: opacity 250ms ease, box-shadow 250ms ease, background 250ms ease;
+}
+
+.pwr-jewel.is-pulsing {
+  animation: pwr-pulse 1.05s ease-in-out infinite;
+}
+
+.pwr-jewel.is-sleeping {
+  background: radial-gradient(circle at 35% 35%, #7a5c3b 0%, #3d2c19 75%, #1d150c 100%);
+  box-shadow: 0 0 0 2px var(--well-bg), inset 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes pwr-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 2px var(--well-bg), 0 0 11px rgba(255, 154, 42, 0.95);
+  }
+  50% {
+    opacity: 0.42;
+    box-shadow: 0 0 0 2px var(--well-bg), 0 0 3px rgba(245, 148, 41, 0.35);
+  }
+}
+
+/* ==========================================================================
+   DEEPLY RECESSED E-INK DISPLAY BEZEL & STOCK EFFECTS
+   ========================================================================== */
+.eink-bezel-outer {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 7px;
+  padding: 5px;
+  background: linear-gradient(180deg, var(--well-bg) 0%, var(--bezel-outer) 100%);
+  box-shadow:
+    inset 0 3px 6px var(--well-shadow),
+    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    0 1px 0 var(--chassis-edge-hi);
+  display: flex;
+  flex-direction: column;
+}
+
+.eink-bezel-inner {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 4px;
+  padding: 2px;
+  background: var(--bezel-inner);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.eink-panel {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: linear-gradient(175deg, var(--screen-bg) 0%, var(--screen-bg-2) 100%);
+  color: var(--screen-ink);
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow:
+    inset 0 5px 12px var(--screen-shadow),
+    inset 0 1px 3px rgba(0, 0, 0, 0.25),
+    inset 3px 0 8px rgba(0, 0, 0, 0.1),
+    inset -3px 0 8px rgba(0, 0, 0, 0.1);
+  text-shadow: var(--screen-glow, none);
+  transition: background 180ms ease, color 180ms ease;
+}
+
+/* Paper grain overlay inside e-ink panel */
+.eink-paper-texture {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  opacity: var(--screen-paper-opacity, 0.06);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+  mix-blend-mode: multiply;
+}
+
+/* Specular glass/matte sheen across e-ink bezel */
+.eink-bezel-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0) 20%,
+    rgba(255, 255, 255, 0.09) 48%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  background-size: 200% 200%;
+  background-position: var(--light-x) var(--light-y);
+  opacity: 0.8;
+}
+
+/* CRT Phosphor subtle scanlines */
+[data-screen='amber-phosphor'] .eink-stock-fx,
+[data-screen='green-phosphor'] .eink-stock-fx {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.22) 0px,
+      rgba(0, 0, 0, 0.22) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+/* Game Boy DMG Olive subtle dot-matrix pixel grid */
+[data-screen='dmg-olive'] .eink-stock-fx {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  opacity: 0.18;
+  background-image:
+    linear-gradient(to right, rgba(15, 56, 15, 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 56, 15, 0.35) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+
+/* Authentic E-Ink Ghost / Flash Refresh Pulse */
+.eink-refresh-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  opacity: 0;
+  background: var(--screen-ink);
+}
+
+.eink-refresh-overlay.is-flashing {
+  animation: eink-flash-pulse 185ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+@keyframes eink-flash-pulse {
+  0% {
+    opacity: 0;
+  }
+  26% {
+    opacity: 0.72;
+  }
+  58% {
+    opacity: 0.18;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Two-Page Folio Center Spine Gutter */
+.folio-spine-gutter {
+  position: relative;
+  width: 1px;
+  align-self: stretch;
+  background: var(--screen-rule);
+  margin: 0 14px;
+  box-shadow:
+    -8px 0 14px -4px rgba(0, 0, 0, 0.14),
+    8px 0 14px -4px rgba(0, 0, 0, 0.14);
+}
+
+/* ==========================================================================
+   HORIZONTAL KNURLED PAGE ROLLER & MECHANICAL ODOMETER
+   ========================================================================== */
+.roller-well {
+  position: relative;
+  border-radius: 6px;
+  padding: 4px 5px;
+  background: var(--well-bg);
+  box-shadow:
+    inset 0 3px 7px var(--well-shadow),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.08),
+    0 1px 0 var(--chassis-edge-hi);
+}
+
+.roller-drum {
+  position: relative;
+  height: var(--hw-roller-h, 34px);
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  cursor: grab;
+  touch-action: none;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.roller-drum:active {
+  cursor: grabbing;
+}
+
+.roller-endcap {
+  width: clamp(14px, 1.8vw, 22px);
+  flex-shrink: 0;
+  background: linear-gradient(
+    180deg,
+    var(--roller-cap-b) 0%,
+    var(--roller-cap-hi) 26%,
+    var(--roller-cap-a) 52%,
+    var(--roller-cap-b) 88%,
+    #111 100%
+  );
+  position: relative;
+}
+
+.roller-endcap-left {
+  border-right: 1px solid rgba(0, 0, 0, 0.65);
+}
+
+.roller-endcap-right {
+  border-left: 1px solid rgba(0, 0, 0, 0.65);
+}
+
+.roller-knurl-core {
+  position: relative;
+  flex: 1;
+  background-color: var(--roller-body);
+  overflow: hidden;
+}
+
+/* Vertical machined knurling ridges that shift smoothly with roller offset */
+.roller-knurl-pattern {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--roller-ridge-lo) 0px,
+    var(--roller-ridge-lo) 2px,
+    var(--roller-ridge-hi) 2px,
+    var(--roller-ridge-hi) 4px,
+    var(--roller-body) 4px,
+    var(--roller-body) 7px
+  );
+  background-size: 7px 100%;
+  will-change: background-position;
+}
+
+/* Cylindrical 3D specular highlight & bottom wrap shading over the knurling */
+.roller-cylinder-shade {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.62) 0%,
+    rgba(255, 255, 255, 0.22) 22%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(0, 0, 0, 0.12) 64%,
+    rgba(0, 0, 0, 0.72) 100%
+  );
+}
+
+/* Mechanical Rolling Digit Odometer (Infinitely Scalable) */
+.odometer-window {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: var(--hw-odo-h, 38px);
+  padding: 3px;
+  border-radius: 5px;
+  background: var(--odo-frame);
+  box-shadow:
+    inset 0 3px 6px rgba(0, 0, 0, 0.85),
+    0 1px 0 var(--chassis-edge-hi);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.odometer-wheel {
+  position: relative;
+  width: var(--hw-odo-w, 18px);
+  height: 100%;
+  overflow: hidden;
+  background: var(--odo-drum-bg);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.odometer-wheel:last-child {
+  border-right: none;
+}
+
+.odometer-strip {
+  height: 1000%;
+  display: flex;
+  flex-direction: column;
+  transition: transform 240ms cubic-bezier(0.22, 0.88, 0.34, 1);
+  will-change: transform;
+}
+
+.odometer-digit {
+  height: 10%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: clamp(14px, 2.2dvh, 22px);
+  font-weight: 700;
+  color: var(--odo-digit);
+  line-height: 1;
+}
+
+.odometer-glass {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(255, 255, 255, 0.1) 24%,
+    rgba(0, 0, 0, 0) 50%,
+    rgba(0, 0, 0, 0.74) 100%
+  );
+}
+
+/* ==========================================================================
+   ACTION DECK PADDLES & BACKLIT AMBER MARK BUTTON
+   ========================================================================== */
+.hw-paddle-well {
+  border-radius: 6px;
+  padding: 3px;
+  background: var(--well-bg);
+  box-shadow:
+    inset 0 2px 5px var(--well-shadow),
+    0 1px 0 var(--chassis-edge-hi);
+}
+
+.hw-paddle {
+  width: 100%;
+  height: var(--hw-paddle-h, 36px);
+  border-radius: 4px;
+  border: 1px solid var(--chassis-seam);
+  background: linear-gradient(180deg, var(--paddle-bg-top) 0%, var(--paddle-bg) 100%);
+  color: var(--paddle-ink);
+  font-family: var(--font-mono);
+  font-size: clamp(10px, 1.3vmin, 13px);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow:
+    0 2.5px 0 var(--well-shadow),
+    0 4px 6px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 var(--chassis-edge-hi);
+  transition: transform 65ms ease, box-shadow 65ms ease;
+}
+
+.hw-paddle:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 0.5px 0 var(--well-shadow),
+    inset 0 2px 5px rgba(0, 0, 0, 0.3);
+}
+
+.hw-mark-btn {
+  position: relative;
+  width: 100%;
+  height: var(--hw-paddle-h, 36px);
+  border-radius: 4px;
+  border: 1px solid #3c2410;
+  background: linear-gradient(180deg, #5e3b1b 0%, #3d240f 100%);
+  color: #e6c69e;
+  font-family: var(--font-mono);
+  font-size: clamp(9.5px, 1.25vmin, 12.5px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow:
+    0 2.5px 0 var(--well-shadow),
+    0 4px 6px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 210, 150, 0.24);
+  transition: all 140ms ease;
+}
+
+.hw-mark-btn.is-marked {
+  border-color: #d96b16;
+  background: radial-gradient(circle at 50% 42%, #ffbe5c 0%, #ea7c1e 58%, #b34d0a 100%);
+  color: #241104;
+  text-shadow: 0 1px 0 rgba(255, 232, 186, 0.55);
+  box-shadow:
+    0 2px 0 #592605,
+    0 0 16px rgba(245, 140, 32, 0.65),
+    inset 0 1px 2px rgba(255, 246, 214, 0.78);
+}
+
+.hw-mark-btn:active {
+  transform: translateY(2px);
+}
+
+/* ==========================================================================
+   ORIGINAL-KINDLE-STYLE MINI CHICKLET KEYBOARD
+   ========================================================================== */
+.kbd-bay {
+  border-radius: 6px;
+  padding: clamp(4px, 0.7dvh, 7px);
+  background: var(--well-bg);
+  box-shadow:
+    inset 0 2px 6px var(--well-shadow),
+    0 1px 0 var(--chassis-edge-hi);
+}
+
+.kbd-key {
+  position: relative;
+  height: var(--hw-key-h, 27px);
+  border-radius: 4px;
+  border: 1px solid var(--key-border);
+  background: linear-gradient(180deg, var(--key-bg-top) 0%, var(--key-bg) 100%);
+  color: var(--key-ink);
+  font-family: var(--font-mono);
+  font-size: var(--hw-key-font, 11px);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 55ms ease, box-shadow 55ms ease;
+}
+
+.kbd-key:active,
+.kbd-key.is-latched {
+  transform: translateY(1.5px);
+  background: var(--key-bg-pressed);
+  box-shadow:
+    0 0.5px 0 rgba(0, 0, 0, 0.58),
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.45);
+}
+
+.kbd-key-fn {
+  font-size: clamp(8.5px, 1.1vmin, 11.5px);
+  letter-spacing: 0.05em;
+  color: var(--key-sub);
+}
+
+.kbd-key-accent {
+  color: var(--chassis-accent);
+}
+
+/* ==========================================================================
+   BOTTOM PERFORATED SPEAKER GRILLE
+   ========================================================================== */
+.speaker-grille {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 0 2px;
+  flex-shrink: 0;
+}
+
+.speaker-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--grille-hole);
+  box-shadow: 0 1px 0 var(--grille-rim), inset 0 1px 1px rgba(0, 0, 0, 0.8);
+}
+
+/* Scrollbar styling inside e-ink menu lists only (reading mode never scrolls!) */
+.eink-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.eink-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.eink-scroll::-webkit-scrollbar-thumb {
+  background: var(--screen-rule);
+  border-radius: 2px;
+}
