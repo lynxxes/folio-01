@@ -52,6 +52,7 @@ interface EInkScreenProps {
   catalogCollectionLabel: string;
   catalogLetter: string;
   catalogResults: GutendexBook[];
+  catalogTotalCount: number;
   catalogLoading: boolean;
   catalogError: string | null;
   catalogPage: number;
@@ -206,6 +207,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   catalogCollectionLabel,
   catalogLetter,
   catalogResults,
+  catalogTotalCount,
   catalogLoading,
   catalogError,
   catalogPage,
@@ -634,14 +636,18 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           {catalogQuery ? (
                             catalogQuery
                           ) : (
-                            <span className="opacity-55 font-normal">
-                              TYPE ON KEYBOARD OR BROWSE BELOW
+                            <span className="opacity-60 font-normal">
+                              PRESS [⌨ SEARCH] OR BROWSE BELOW
                             </span>
                           )}
                           <span className="hw-cursor-blink ml-0.5" />
                         </span>
                       </div>
-                      <span className="text-[8px] opacity-75 shrink-0">P.{catalogPage}</span>
+                      <span className="text-[8px] font-bold opacity-80 shrink-0">
+                        {catalogTotalCount > 0
+                          ? `${catalogTotalCount.toLocaleString()} FREE`
+                          : `P.${catalogPage}`}
+                      </span>
                     </div>
 
                     {selectedCatalogBook ? (
@@ -703,11 +709,11 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           </div>
                         </div>
                         <div className="text-center text-[8.5px] opacity-80">
-                          USE ◀▶ TO CHOOSE · PRESS [OK] TO START
+                          USE ◀▶ TO SWITCH · PRESS BIG ORANGE BUTTON TO START
                         </div>
                       </div>
                     ) : (
-                      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
+                      <div className="flex-1 min-h-0 overflow-y-auto lcd-noscrollbar flex flex-col gap-1">
                         {/* Row 0: Collection Selector */}
                         <RetroRow
                           selected={libCursor === 0}
@@ -725,14 +731,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         />
 
                         {catalogLoading && catalogResults.length === 0 && (
-                          <div className="py-4 text-center text-[10px] tracking-[0.16em] opacity-80">
-                            LOADING GUTENBERG SHELF...
-                          </div>
-                        )}
-                        {catalogLoading && catalogResults.length > 0 && (
-                          <div className="px-2 py-0.5 text-[8px] tracking-[0.14em] opacity-70 flex items-center justify-between border-b border-[var(--screen-rule)]">
-                            <span>SYNCING LIVE GUTENDEX ARCHIVE...</span>
-                            <span>{catalogResults.length} READY</span>
+                          <div className="py-5 text-center text-[10px] tracking-[0.16em] opacity-80">
+                            LOADING PROJECT GUTENBERG ARCHIVE...
                           </div>
                         )}
                         {catalogError && !catalogLoading && (
@@ -743,7 +743,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         )}
                         {!catalogLoading && !catalogError && catalogResults.length === 0 && (
                           <div className="py-4 text-center text-[10px] opacity-80">
-                            NO VOLUMES MATCHED — TRY ANOTHER LETTER OR SHELF
+                            NO VOLUMES MATCHED — TRY ANOTHER LETTER OR SEARCH
                           </div>
                         )}
                         {catalogResults.map((item, idx) => {
@@ -751,7 +751,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                           const isSaved = deviceBooks.some((d) => d.gutenbergId === item.id);
                           return (
                             <RetroRow
-                              key={item.id}
+                              key={`${item.iaIdentifier || item.id}-${idx}`}
                               selected={rowIdx === libCursor}
                               label={item.title}
                               sublabel={`${item.authors.map((a) => formatAuthorName(a.name)).join(', ') || 'Unknown'} · #${item.id}`}
@@ -759,28 +759,24 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                                 isSaved
                                   ? 'SAVED'
                                   : rowIdx === libCursor
-                                    ? 'OK: DL/STREAM'
-                                    : 'DL'
+                                    ? '⬇ DL / OK'
+                                    : 'FREE'
                               }
                             />
                           );
                         })}
-                        {!catalogLoading &&
-                          catalogResults.length > 0 &&
-                          (catalogHasPrev || catalogHasNext) && (
-                            <RetroRow
-                              selected={libCursor === catalogResults.length + 2}
-                              label={`CATALOG PAGE ${catalogPage}`}
-                              sublabel="Use ◀ / ▶ or [OK] for more volumes"
-                              rightText={
-                                catalogHasNext
-                                  ? 'NEXT PAGE ▶'
-                                  : catalogHasPrev
-                                    ? '◀ PREV PAGE'
-                                    : ''
-                              }
-                            />
-                          )}
+                        {catalogResults.length > 0 && catalogHasNext && (
+                          <RetroRow
+                            selected={libCursor === catalogResults.length + 2}
+                            label={
+                              catalogLoading
+                                ? 'LOADING NEXT 32 BOOKS...'
+                                : `LOAD MORE BOOKS (${catalogResults.length} OF ${catalogTotalCount.toLocaleString()})`
+                            }
+                            sublabel="Press OK or scroll down to keep browsing all books"
+                            rightText={catalogLoading ? '...' : 'LOAD +32 ▼'}
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -788,7 +784,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
                 {/* TAB 2: ON DEVICE */}
                 {libTab === 'on-device' && (
-                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
+                  <div className="flex-1 min-h-0 overflow-y-auto lcd-noscrollbar flex flex-col gap-1.5">
                     <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>INDEXEDDB OFFLINE VAULT</span>
                       <span>
@@ -822,7 +818,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
                 {/* TAB 3: STARTER SHELF */}
                 {libTab === 'starter' && (
-                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
+                  <div className="flex-1 min-h-0 overflow-y-auto lcd-noscrollbar flex flex-col gap-1.5">
                     <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>FACTORY BUNDLED OFFLINE SHELF</span>
                       <span>4 VOLS · READY OFFLINE</span>
@@ -847,7 +843,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
                 {/* TAB 4: BOOKMARKS */}
                 {libTab === 'bookmarks' && (
-                  <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5">
+                  <div className="flex-1 min-h-0 overflow-y-auto lcd-noscrollbar flex flex-col gap-1.5">
                     <div className="flex items-center justify-between text-[8.5px] opacity-75 border-b border-[var(--screen-rule)] pb-1">
                       <span>RIBBON BOOKMARKS</span>
                       <span>[OK] JUMP · [MARK] DELETE</span>
@@ -933,7 +929,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                 ))}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-1.5">
+              <div className="flex-1 min-h-0 overflow-y-auto lcd-noscrollbar p-2.5 flex flex-col gap-1.5">
                 {/* SYS > DISPLAY (6 rows) */}
                 {sysTab === 'display' && (
                   <>

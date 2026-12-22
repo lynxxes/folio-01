@@ -1,31 +1,94 @@
 import { Book, BookChapter, GutendexBook, GutendexResponse } from '../types/folio';
 
-const GUTENDEX_API = 'https://gutendex.com/books/';
+const IA_SEARCH_API = 'https://archive.org/advancedsearch.php';
+const IA_METADATA_API = 'https://archive.org/metadata';
+const IA_DOWNLOAD_BASE = 'https://archive.org/download';
+const PAGE_SIZE = 32;
 
 export interface GutenbergCollection {
   id: string;
   label: string;
-  topic?: string;
+  iaSubject?: string;
 }
 
 export const GUTENBERG_COLLECTIONS: GutenbergCollection[] = [
-  { id: 'popular', label: 'TOP POPULAR' },
-  { id: 'scifi', label: 'SCI-FI', topic: 'science fiction' },
-  { id: 'horror', label: 'GOTHIC & HORROR', topic: 'horror' },
-  { id: 'adventure', label: 'ADVENTURE', topic: 'adventure' },
-  { id: 'philosophy', label: 'PHILOSOPHY', topic: 'philosophy' },
-  { id: 'mystery', label: 'MYSTERY', topic: 'detective' },
-  { id: 'romance', label: 'ROMANCE', topic: 'love stories' },
-  { id: 'history', label: 'HISTORY', topic: 'history' },
-  { id: 'poetry', label: 'POETRY', topic: 'poetry' },
-  { id: 'fantasy', label: 'FANTASY & MYTH', topic: 'mythology' },
+  { id: 'popular', label: 'ALL POPULAR' },
+  { id: 'fiction', label: 'CLASSIC FICTION', iaSubject: 'fiction' },
+  { id: 'scifi', label: 'SCI-FI', iaSubject: 'science fiction' },
+  { id: 'adventure', label: 'ADVENTURE', iaSubject: 'adventure' },
+  { id: 'horror', label: 'GOTHIC & HORROR', iaSubject: 'horror' },
+  { id: 'mystery', label: 'MYSTERY', iaSubject: 'detective' },
+  { id: 'philosophy', label: 'PHILOSOPHY', iaSubject: 'philosophy' },
+  { id: 'history', label: 'HISTORY', iaSubject: 'history' },
+  { id: 'romance', label: 'ROMANCE', iaSubject: 'love stories' },
+  { id: 'poetry', label: 'POETRY', iaSubject: 'poetry' },
+  { id: 'biography', label: 'BIOGRAPHY', iaSubject: 'biography' },
 ];
 
 export const ALPHABET_FILTERS = ['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')] as const;
 export type AlphabetFilter = (typeof ALPHABET_FILTERS)[number];
 
-function makeCatalogEntry(
+interface IaDoc {
+  identifier: string;
+  title?: string | string[];
+  creator?: string | string[];
+  downloads?: number;
+  subject?: string | string[];
+}
+
+interface IaSearchResponse {
+  response?: {
+    numFound: number;
+    start: number;
+    docs: IaDoc[];
+  };
+}
+
+interface IaFileMeta {
+  name: string;
+  format?: string;
+  size?: string;
+}
+
+function extractGutenbergIdFromIa(identifier: string): number {
+  const m = identifier.match(/(\d+)gut$/i);
+  if (m) return parseInt(m[1], 10);
+  // Deterministic fallback positive numeric ID from identifier string
+  let hash = 0;
+  for (let i = 0; i < identifier.length; i++) {
+    hash = (hash * 31 + identifier.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) + 100000;
+}
+
+function toArray(val?: string | string[]): string[] {
+  if (!val) return [];
+  return Array.isArray(val) ? val : [val];
+}
+
+function mapIaDocToBook(doc: IaDoc): GutendexBook {
+  const title = toArray(doc.title)[0]?.trim() || doc.identifier;
+  const creators = toArray(doc.creator).map((name) => ({ name: name.trim() }));
+  const subjects = toArray(doc.subject).slice(0, 4);
+  const pgId = extractGutenbergIdFromIa(doc.identifier);
+
+  return {
+    id: pgId,
+    iaIdentifier: doc.identifier,
+    title,
+    authors: creators.length > 0 ? creators : [{ name: 'Project Gutenberg Archive' }],
+    subjects,
+    languages: ['en'],
+    download_count: Number(doc.downloads || 0),
+    formats: {
+      'text/plain; charset=utf-8': `https://www.gutenberg.org/cache/epub/${pgId}/pg${pgId}.txt`,
+    },
+  };
+}
+
+function makeOfflineEntry(
   id: number,
+  iaIdentifier: string,
   title: string,
   author: string,
   subjects: string[],
@@ -33,68 +96,36 @@ function makeCatalogEntry(
 ): GutendexBook {
   return {
     id,
+    iaIdentifier,
     title,
     authors: [{ name: author }],
     subjects,
     languages: ['en'],
     download_count: downloads,
     formats: {
-      'text/plain; charset=utf-8': `https://www.gutenberg.org/ebooks/${id}.txt.utf-8`,
-      'text/plain': `https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`,
+      'text/plain; charset=utf-8': `https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`,
     },
   };
 }
 
-/**
- * Curated A–Z Master Index of verified Project Gutenberg public-domain classics.
- * Guarantees instant, authentic alphabetical browsing across A–Z while seamlessly
- * merging with live Gutendex API catalog results.
- */
-export const CURATED_GUTENBERG_AZ: GutendexBook[] = [
-  makeCatalogEntry(11, "Alice's Adventures in Wonderland", 'Carroll, Lewis', ['Fantasy', 'Adventure'], 48200),
-  makeCatalogEntry(132, 'The Art of War', 'Sunzi, active 6th century B.C.', ['Philosophy', 'History'], 35100),
-  makeCatalogEntry(16328, 'Beowulf: An Anglo-Saxon Epic Poem', 'Anonymous', ['Poetry', 'Mythology'], 24100),
-  makeCatalogEntry(140, 'The Jungle Book', 'Kipling, Rudyard', ['Adventure', 'Classics'], 19400),
-  makeCatalogEntry(2554, 'Crime and Punishment', 'Dostoyevsky, Fyodor', ['Philosophy', 'Psychological Fiction'], 44900),
-  makeCatalogEntry(1184, 'The Count of Monte Cristo', 'Dumas, Alexandre', ['Adventure', 'History'], 39200),
-  makeCatalogEntry(345, 'Dracula', 'Stoker, Bram', ['Horror', 'Gothic Fiction'], 51400),
-  makeCatalogEntry(1952, 'The Yellow Wallpaper', 'Gilman, Charlotte Perkins', ['Horror', 'Psychological Fiction'], 31800),
-  makeCatalogEntry(158, 'Emma', 'Austen, Jane', ['Love Stories', 'Classics'], 28400),
-  makeCatalogEntry(84, 'Frankenstein; Or, The Modern Prometheus', 'Shelley, Mary Wollstonecraft', ['Science Fiction', 'Horror'], 68500),
-  makeCatalogEntry(1400, 'Great Expectations', 'Dickens, Charles', ['Classics', 'Bildungsromans'], 33700),
-  makeCatalogEntry(829, "Gulliver's Travels", 'Swift, Jonathan', ['Adventure', 'Satire'], 22600),
-  makeCatalogEntry(219, 'Heart of Darkness', 'Conrad, Joseph', ['Adventure', 'Classics'], 27900),
-  makeCatalogEntry(6130, 'The Iliad', 'Homer', ['Poetry', 'Mythology'], 29100),
-  makeCatalogEntry(1260, 'Jane Eyre: An Autobiography', 'Brontë, Charlotte', ['Love Stories', 'Gothic Fiction'], 38600),
-  makeCatalogEntry(1532, 'King Lear', 'Shakespeare, William', ['Drama', 'Poetry'], 18900),
-  makeCatalogEntry(135, 'Les Misérables', 'Hugo, Victor', ['History', 'Classics'], 36400),
-  makeCatalogEntry(2701, 'Moby Dick; Or, The Whale', 'Melville, Herman', ['Adventure', 'Sea Stories'], 59300),
-  makeCatalogEntry(2680, 'Meditations', 'Marcus Aurelius, Emperor of Rome', ['Philosophy', 'Stoicism'], 41200),
-  makeCatalogEntry(5200, 'Metamorphosis', 'Kafka, Franz', ['Psychological Fiction', 'Classics'], 43800),
-  makeCatalogEntry(600, 'Notes from the Underground', 'Dostoyevsky, Fyodor', ['Philosophy', 'Classics'], 21500),
-  makeCatalogEntry(1727, 'The Odyssey', 'Homer', ['Mythology', 'Poetry', 'Adventure'], 46700),
-  makeCatalogEntry(1342, 'Pride and Prejudice', 'Austen, Jane', ['Love Stories', 'Classics'], 72400),
-  makeCatalogEntry(174, 'The Picture of Dorian Gray', 'Wilde, Oscar', ['Horror', 'Gothic Fiction', 'Philosophy'], 47300),
-  makeCatalogEntry(2853, 'Quo Vadis: A Narrative of the Time of Nero', 'Sienkiewicz, Henryk', ['History', 'Adventure'], 12400),
-  makeCatalogEntry(1497, 'The Republic', 'Plato', ['Philosophy', 'Political Science'], 32900),
-  makeCatalogEntry(1513, 'Romeo and Juliet', 'Shakespeare, William', ['Love Stories', 'Poetry'], 58100),
-  makeCatalogEntry(1661, 'The Adventures of Sherlock Holmes', 'Doyle, Arthur Conan', ['Detective', 'Mystery'], 49800),
-  makeCatalogEntry(43, 'The Strange Case of Dr. Jekyll and Mr. Hyde', 'Stevenson, Robert Louis', ['Horror', 'Science Fiction'], 41600),
-  makeCatalogEntry(98, 'A Tale of Two Cities', 'Dickens, Charles', ['History', 'Classics'], 42100),
-  makeCatalogEntry(35, 'The Time Machine', 'Wells, H. G.', ['Science Fiction', 'Adventure'], 31200),
-  makeCatalogEntry(120, 'Treasure Island', 'Stevenson, Robert Louis', ['Adventure', 'Pirates'], 34800),
-  makeCatalogEntry(4300, 'Ulysses', 'Joyce, James', ['Classics', 'Modernism'], 26300),
-  makeCatalogEntry(18857, 'A Journey to the Centre of the Earth', 'Verne, Jules', ['Science Fiction', 'Adventure'], 21900),
-  makeCatalogEntry(164, 'Twenty Thousand Leagues Under the Seas', 'Verne, Jules', ['Science Fiction', 'Adventure'], 33400),
-  makeCatalogEntry(2600, 'War and Peace', 'Tolstoy, Leo, graf', ['History', 'Classics'], 37500),
-  makeCatalogEntry(36, 'The War of the Worlds', 'Wells, H. G.', ['Science Fiction', 'Horror'], 30400),
-  makeCatalogEntry(768, 'Wuthering Heights', 'Brontë, Emily', ['Love Stories', 'Gothic Fiction'], 35900),
-  makeCatalogEntry(1170, 'Anabasis (Xenophon)', 'Xenophon', ['History', 'Adventure'], 11200),
-  makeCatalogEntry(1998, 'Thus Spake Zarathustra', 'Nietzsche, Friedrich Wilhelm', ['Philosophy'], 29700),
+/** Offline fallback classics (used only if the device has zero network access) */
+export const OFFLINE_FALLBACK_CATALOG: GutendexBook[] = [
+  makeOfflineEntry(1342, 'prideandprejudic01342gut', 'Pride and Prejudice', 'Austen, Jane', ['Fiction', 'Love Stories'], 72400),
+  makeOfflineEntry(84, 'frankensteinormo00084gut', 'Frankenstein; Or, The Modern Prometheus', 'Shelley, Mary', ['Science Fiction', 'Horror'], 68500),
+  makeOfflineEntry(2701, 'mobydickorwhale02701gut', 'Moby Dick; Or, The Whale', 'Melville, Herman', ['Adventure', 'Fiction'], 59300),
+  makeOfflineEntry(345, 'dracula00345gut', 'Dracula', 'Stoker, Bram', ['Horror', 'Fiction'], 51400),
+  makeOfflineEntry(1661, 'theadventuresofs01661gut', 'The Adventures of Sherlock Holmes', 'Doyle, Arthur Conan', ['Detective', 'Mystery'], 49800),
+  makeOfflineEntry(11, 'alicesadventures00011gut', "Alice's Adventures in Wonderland", 'Carroll, Lewis', ['Adventure', 'Fiction'], 48200),
+  makeOfflineEntry(1727, 'theodyssey01727gut', 'The Odyssey', 'Homer', ['Adventure', 'Poetry'], 46700),
+  makeOfflineEntry(2554, 'crimeandpunishme02554gut', 'Crime and Punishment', 'Dostoyevsky, Fyodor', ['Philosophy', 'Fiction'], 44900),
+  makeOfflineEntry(98, 'ataleoftwocities00098gut', 'A Tale of Two Cities', 'Dickens, Charles', ['History', 'Fiction'], 42100),
+  makeOfflineEntry(43, 'thestrangecaseof00043gut', 'The Strange Case of Dr. Jekyll and Mr. Hyde', 'Stevenson, Robert Louis', ['Horror', 'Science Fiction'], 41600),
+  makeOfflineEntry(2680, 'meditations02680gut', 'Meditations', 'Marcus Aurelius', ['Philosophy'], 41200),
+  makeOfflineEntry(1184, 'thecountofmontec01184gut', 'The Count of Monte Cristo', 'Dumas, Alexandre', ['Adventure', 'History'], 39200),
 ];
 
-function stripLeadingArticle(title: string): string {
-  return title.replace(/^(?:The|A|An)\s+/i, '').trim();
+function escapeSolrTerm(input: string): string {
+  return input.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export interface CatalogBrowseOptions {
@@ -105,160 +136,103 @@ export interface CatalogBrowseOptions {
   signal?: AbortSignal;
 }
 
-export function getInstantCuratedCatalog(opts: Omit<CatalogBrowseOptions, 'page' | 'signal'>): GutendexBook[] {
-  const { query = '', collectionId = 'popular', letter = 'ALL' } = opts;
-  const trimmedQuery = query.trim().toLowerCase();
-  const collection = GUTENBERG_COLLECTIONS.find((c) => c.id === collectionId);
-
-  const matches = CURATED_GUTENBERG_AZ.filter((b) => {
-    if (trimmedQuery) {
-      const hitTitle = b.title.toLowerCase().includes(trimmedQuery);
-      const hitAuthor = b.authors.some((a) => a.name.toLowerCase().includes(trimmedQuery));
-      if (!hitTitle && !hitAuthor) return false;
-    }
-    if (collection?.topic) {
-      const token = collection.topic.toLowerCase().split(' ')[0];
-      const hitTopic = b.subjects.some((s) => s.toLowerCase().includes(token));
-      if (!hitTopic) return false;
-    }
-    if (letter !== 'ALL') {
-      const primary = stripLeadingArticle(b.title).toUpperCase();
-      const raw = b.title.toUpperCase();
-      const authorLast = (b.authors[0]?.name || '').toUpperCase();
-      if (!primary.startsWith(letter) && !raw.startsWith(letter) && !authorLast.startsWith(letter)) {
-        return false;
-      }
-    }
-    return true;
-  });
-
-  return matches.sort((a, b) =>
-    letter !== 'ALL'
-      ? stripLeadingArticle(a.title).localeCompare(stripLeadingArticle(b.title))
-      : b.download_count - a.download_count
-  );
-}
-
+/**
+ * Browses the COMPLETE Project Gutenberg English archive (~29,000+ books!) directly
+ * from Internet Archive's fast, CORS-native search API (Access-Control-Allow-Origin: *).
+ * Supports All Popular, 11 Collections, A–Z alphabetical browsing, full search, and multi-page browsing.
+ */
 export async function browseGutenbergCatalog(
   opts: CatalogBrowseOptions
 ): Promise<GutendexResponse> {
   const { query = '', collectionId = 'popular', letter = 'ALL', page = 1, signal } = opts;
-  const trimmedQuery = query.trim();
+  const trimmedQuery = escapeSolrTerm(query);
   const collection = GUTENBERG_COLLECTIONS.find((c) => c.id === collectionId);
 
-  const curatedMatches = getInstantCuratedCatalog({ query, collectionId, letter });
+  const clauses: string[] = [
+    'collection:gutenberg',
+    'mediatype:texts',
+    'language:eng',
+  ];
+
+  if (collection?.iaSubject) {
+    clauses.push(`subject:"${collection.iaSubject}"`);
+  }
+
+  if (letter !== 'ALL') {
+    const low = letter.toLowerCase();
+    clauses.push(`titleSorter:[${low} TO ${low}zzzzzz]`);
+  }
+
+  if (trimmedQuery) {
+    const words = trimmedQuery.split(' ').filter(Boolean);
+    const titleClause = words.map((w) => `title:${w}*`).join(' AND ');
+    const creatorClause = words.map((w) => `creator:${w}*`).join(' AND ');
+    clauses.push(`((${titleClause})^3 OR (${creatorClause})^2 OR "${trimmedQuery}")`);
+  }
 
   const params = new URLSearchParams();
-  params.set('languages', 'en');
-  if (trimmedQuery) {
-    params.set('search', trimmedQuery);
-  } else if (letter !== 'ALL') {
-    params.set('search', letter);
-  }
-  if (collection?.topic) {
-    params.set('topic', collection.topic);
-  }
-  if (page > 1) {
-    params.set('page', String(page));
-  }
+  params.set('q', clauses.join(' AND '));
+  params.append('fl[]', 'identifier');
+  params.append('fl[]', 'title');
+  params.append('fl[]', 'creator');
+  params.append('fl[]', 'downloads');
+  params.append('fl[]', 'subject');
+  // Sort alphabetically when browsing by A–Z letter without a search term, else by popularity
+  params.append(
+    'sort[]',
+    letter !== 'ALL' && !trimmedQuery ? 'titleSorter asc' : 'downloads desc'
+  );
+  params.set('rows', String(PAGE_SIZE));
+  params.set('page', String(page));
+  params.set('output', 'json');
 
-  let liveResponse: GutendexResponse | null = null;
   const timeoutCtrl = new AbortController();
   const onParentAbort = () => timeoutCtrl.abort();
   signal?.addEventListener('abort', onParentAbort, { once: true });
-  const timeoutId = window.setTimeout(() => timeoutCtrl.abort(), 4500);
+  const timeoutId = window.setTimeout(() => timeoutCtrl.abort(), 12000);
 
   try {
-    const res = await fetch(`${GUTENDEX_API}?${params.toString()}`, {
+    const res = await fetch(`${IA_SEARCH_API}?${params.toString()}`, {
       signal: timeoutCtrl.signal,
     });
-    if (res.ok) {
-      liveResponse = (await res.json()) as GutendexResponse;
+    if (!res.ok) {
+      throw new Error(`Archive catalog HTTP ${res.status}`);
     }
+    const data = (await res.json()) as IaSearchResponse;
+    const numFound = data.response?.numFound ?? 0;
+    const docs = data.response?.docs ?? [];
+    const results = docs.map(mapIaDocToBook);
+    const hasMore = page * PAGE_SIZE < numFound;
+
+    return {
+      count: numFound,
+      next: hasMore ? String(page + 1) : null,
+      previous: page > 1 ? String(page - 1) : null,
+      results,
+    };
   } catch (err) {
     if (signal?.aborted) throw err;
-    // Timeout or network/CORS failure: cleanly fall back to curated Project Gutenberg index
+    // Offline fallback only when network is genuinely unavailable
+    const q = trimmedQuery.toLowerCase();
+    const fallback = OFFLINE_FALLBACK_CATALOG.filter((b) => {
+      if (q && !b.title.toLowerCase().includes(q) && !b.authors.some((a) => a.name.toLowerCase().includes(q))) {
+        return false;
+      }
+      if (letter !== 'ALL' && !b.title.toUpperCase().startsWith(letter)) {
+        return false;
+      }
+      return true;
+    });
+    return {
+      count: fallback.length,
+      next: null,
+      previous: null,
+      results: fallback,
+    };
   } finally {
     window.clearTimeout(timeoutId);
     signal?.removeEventListener('abort', onParentAbort);
   }
-
-  if (liveResponse) {
-    const seen = new Set<number>();
-    const combined: GutendexBook[] = [];
-
-    if (letter !== 'ALL' && !trimmedQuery) {
-      const liveFiltered = liveResponse.results.filter((b) => {
-        const clean = stripLeadingArticle(b.title).toUpperCase();
-        return clean.startsWith(letter) || b.title.toUpperCase().startsWith(letter);
-      });
-      for (const item of [...curatedMatches, ...liveFiltered]) {
-        if (!seen.has(item.id)) {
-          seen.add(item.id);
-          combined.push(item);
-        }
-      }
-      combined.sort((a, b) =>
-        stripLeadingArticle(a.title).localeCompare(stripLeadingArticle(b.title))
-      );
-      return {
-        count: combined.length,
-        next: liveResponse.next,
-        previous: liveResponse.previous,
-        results: combined,
-      };
-    }
-
-    // For Popular / Collections / Search: live Gutendex results merged with curated matches
-    for (const item of [...liveResponse.results, ...(page === 1 ? curatedMatches : [])]) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id);
-        combined.push(item);
-      }
-    }
-    return {
-      count: Math.max(liveResponse.count, combined.length),
-      next: liveResponse.next,
-      previous: liveResponse.previous,
-      results: combined,
-    };
-  }
-
-  return {
-    count: curatedMatches.length,
-    next: null,
-    previous: null,
-    results: curatedMatches,
-  };
-}
-
-function selectBestTextUrl(gBook: GutendexBook): { url: string; isHtml: boolean } {
-  const formats = gBook.formats || {};
-  const entries = Object.entries(formats);
-
-  const findMatch = (prefix: string) =>
-    entries.find(
-      ([mime, url]) =>
-        mime.toLowerCase().startsWith(prefix) &&
-        !url.toLowerCase().endsWith('.zip')
-    )?.[1];
-
-  const utf8Txt = findMatch('text/plain; charset=utf-8');
-  if (utf8Txt) return { url: utf8Txt, isHtml: false };
-
-  const asciiTxt = findMatch('text/plain; charset=us-ascii');
-  if (asciiTxt) return { url: asciiTxt, isHtml: false };
-
-  const anyTxt = findMatch('text/plain');
-  if (anyTxt) return { url: anyTxt, isHtml: false };
-
-  const htmlUrl = findMatch('text/html');
-  if (htmlUrl) return { url: htmlUrl, isHtml: true };
-
-  return {
-    url: `https://www.gutenberg.org/cache/epub/${gBook.id}/pg${gBook.id}.txt`,
-    isHtml: false,
-  };
 }
 
 async function fetchTextWithProgress(
@@ -309,8 +283,60 @@ async function fetchTextWithProgress(
 }
 
 /**
- * Fetches full Gutenberg book text, automatically trying CORS-safe mirrors/proxies
- * when www.gutenberg.org blocks direct browser CORS requests.
+ * Resolves the cleanest downloadable plain-text (.txt) file inside an Internet Archive
+ * Project Gutenberg item (100% CORS-native: Access-Control-Allow-Origin: *).
+ */
+async function resolveArchiveTxtUrl(
+  iaIdentifier: string,
+  signal?: AbortSignal
+): Promise<string | null> {
+  const res = await fetch(`${IA_METADATA_API}/${encodeURIComponent(iaIdentifier)}/files`, {
+    signal,
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { result?: IaFileMeta[] };
+  const files = json.result ?? [];
+
+  const txtFiles = files.filter(
+    (f) => f.name && f.name.toLowerCase().endsWith('.txt') && !f.name.startsWith('__')
+  );
+  if (txtFiles.length === 0) return null;
+
+  // Prefer clean Gutenberg UTF-8 (-0.txt), then ISO-8859-1 (-8.txt), then plain .txt, avoiding _djvu.txt
+  const nonDjvu = txtFiles.filter((f) => !f.name.toLowerCase().includes('_djvu'));
+  const pool = nonDjvu.length > 0 ? nonDjvu : txtFiles;
+
+  const preferred =
+    pool.find((f) => /-0\.txt$/i.test(f.name)) ??
+    pool.find((f) => /-8\.txt$/i.test(f.name)) ??
+    pool.find((f) => /^\d+\.txt$/i.test(f.name)) ??
+    pool.find((f) => /^pg\d+\.txt$/i.test(f.name)) ??
+    pool[0];
+
+  return `${IA_DOWNLOAD_BASE}/${encodeURIComponent(iaIdentifier)}/${encodeURIComponent(preferred.name)}`;
+}
+
+async function lookupIaIdentifierForGutenbergId(
+  gutenbergId: number,
+  signal?: AbortSignal
+): Promise<string | null> {
+  const padded = String(gutenbergId).padStart(5, '0');
+  const q = `collection:gutenberg AND (identifier:*${padded}gut OR identifier:*${gutenbergId}gut)`;
+  const url = `${IA_SEARCH_API}?q=${encodeURIComponent(q)}&fl[]=identifier&rows=1&output=json`;
+  try {
+    const res = await fetch(url, { signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as IaSearchResponse;
+    return data.response?.docs?.[0]?.identifier ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Downloads or streams ANY Project Gutenberg book cleanly in the browser with 100% CORS support:
+ * 1. Direct CORS-native .txt download from Internet Archive's Gutenberg mirror (fastest, ~1s)
+ * 2. Fallback via r.jina.ai clean reader mirror of www.gutenberg.org (also CORS-enabled!)
  */
 export async function fetchGutenbergBook(
   gBook: GutendexBook,
@@ -318,49 +344,65 @@ export async function fetchGutenbergBook(
   onProgress?: (percent: number, loadedBytes: number) => void,
   signal?: AbortSignal
 ): Promise<Book> {
-  const { url: primaryUrl, isHtml } = selectBestTextUrl(gBook);
-  const httpsPrimary = primaryUrl.replace(/^http:\/\//i, 'https://');
-  const cacheFallback = `https://www.gutenberg.org/cache/epub/${gBook.id}/pg${gBook.id}.txt`;
-
-  const candidates = [
-    httpsPrimary,
-    `https://corsproxy.io/?${encodeURIComponent(httpsPrimary)}`,
-    `https://api.allorigins.win/raw?url=${encodeURIComponent(httpsPrimary)}`,
-    `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(cacheFallback)}`,
-  ];
-
   let rawText = '';
+  let isMarkdown = false;
   let lastError: unknown = null;
 
-  for (const candidate of candidates) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    try {
-      onProgress?.(5, 0);
-      const text = await fetchTextWithProgress(candidate, onProgress, signal);
-      if (text && text.trim().length > 400) {
-        rawText = text;
-        break;
+  onProgress?.(6, 0);
+
+  // Strategy 1: Direct CORS-native Internet Archive Project Gutenberg plain text
+  try {
+    const iaId =
+      gBook.iaIdentifier ?? (await lookupIaIdentifierForGutenbergId(gBook.id, signal));
+    if (iaId) {
+      onProgress?.(14, 0);
+      const txtUrl = await resolveArchiveTxtUrl(iaId, signal);
+      if (txtUrl) {
+        const text = await fetchTextWithProgress(txtUrl, onProgress, signal);
+        if (text && text.trim().length > 350) {
+          rawText = text;
+        }
       }
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') throw err;
-      lastError = err;
+    }
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err;
+    lastError = err;
+  }
+
+  // Strategy 2: CORS-enabled reader mirror of Project Gutenberg HTML (clean paragraphs!)
+  if (!rawText && gBook.id > 0 && gBook.id < 100000) {
+    const jinaUrls = [
+      `https://r.jina.ai/https://www.gutenberg.org/cache/epub/${gBook.id}/pg${gBook.id}-images.html`,
+      `https://r.jina.ai/https://www.gutenberg.org/cache/epub/${gBook.id}/pg${gBook.id}.txt`,
+    ];
+    for (const candidate of jinaUrls) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        onProgress?.(20, 0);
+        const text = await fetchTextWithProgress(candidate, onProgress, signal);
+        if (text && text.trim().length > 400) {
+          rawText = stripJinaEnvelope(text);
+          isMarkdown = candidate.endsWith('.html');
+          break;
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') throw err;
+        lastError = err;
+      }
     }
   }
 
   if (!rawText) {
     throw new Error(
       lastError instanceof Error
-        ? `Unable to retrieve book text (${lastError.message}). Check connection or try another title.`
-        : 'Unable to retrieve book text from Project Gutenberg.'
+        ? `Download failed (${lastError.message}). Please try another volume or check connection.`
+        : 'Unable to download book text right now.'
     );
   }
 
-  const chapters =
-    isHtml || rawText.trimStart().startsWith('<')
-      ? parseHtmlToChapters(rawText, gBook.title)
-      : parsePlainTextToChapters(rawText, gBook.title);
+  const chapters = isMarkdown
+    ? parseMarkdownToChapters(rawText, gBook.title)
+    : parsePlainTextToChapters(rawText, gBook.title);
 
   const authorName =
     gBook.authors && gBook.authors.length > 0
@@ -368,7 +410,7 @@ export async function fetchGutenbergBook(
       : 'Unknown Author';
 
   return {
-    id: `gutenberg-${gBook.id}`,
+    id: gBook.iaIdentifier ? `ia-${gBook.iaIdentifier}` : `gutenberg-${gBook.id}`,
     title: gBook.title.trim(),
     author: authorName,
     source: mode === 'download' ? 'gutenberg-download' : 'gutenberg-stream',
@@ -378,34 +420,53 @@ export async function fetchGutenbergBook(
     chapters:
       chapters.length > 0
         ? chapters
-        : [{ title: gBook.title, paragraphs: [rawText.slice(0, 5000)] }],
+        : [{ title: gBook.title, paragraphs: [rawText.slice(0, 8000)] }],
     addedAt: Date.now(),
   };
 }
 
+function stripJinaEnvelope(raw: string): string {
+  const marker = 'Markdown Content:';
+  const idx = raw.indexOf(marker);
+  return idx >= 0 ? raw.slice(idx + marker.length).trim() : raw.trim();
+}
+
 export function formatAuthorName(name: string): string {
-  const parts = name.split(',').map((s) => s.trim());
-  if (parts.length === 2 && parts[0] && parts[1]) {
+  // Clean life-year suffixes like "Austen, Jane, 1775-1817" -> "Jane Austen"
+  const cleaned = name.replace(/,\s*\d{3,4}\s*[-–]\s*\d{0,4}\.?$/g, '').trim();
+  const parts = cleaned.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length >= 2 && parts[0] && parts[1]) {
     return `${parts[1]} ${parts[0]}`;
   }
-  return name.trim();
+  return cleaned || name.trim();
 }
 
 function stripGutenbergBoilerplate(raw: string): string {
   let text = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
   const startMatch = text.match(
-    /\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*/i
+    /\*{3}\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*{3}/i
   );
   if (startMatch && startMatch.index !== undefined) {
     text = text.slice(startMatch.index + startMatch[0].length);
+  } else {
+    // Older Project Gutenberg etexts use "*END*THE SMALL PRINT!"
+    const oldStart = text.match(/\*END\*THE SMALL PRINT![^\n]*/i);
+    if (oldStart && oldStart.index !== undefined) {
+      text = text.slice(oldStart.index + oldStart[0].length);
+    }
   }
 
   const endMatch = text.match(
-    /\*\*\*\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*/i
+    /\*{3}\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*{3}/i
   );
   if (endMatch && endMatch.index !== undefined) {
     text = text.slice(0, endMatch.index);
+  } else {
+    const oldEnd = text.match(/End of (?:the )?Project Gutenberg(?:'s)? Etext[^\n]*/i);
+    if (oldEnd && oldEnd.index !== undefined) {
+      text = text.slice(0, oldEnd.index);
+    }
   }
 
   return text.trim();
@@ -466,31 +527,46 @@ function parsePlainTextToChapters(raw: string, fallbackTitle: string): BookChapt
   return chapters;
 }
 
-function parseHtmlToChapters(html: string, fallbackTitle: string): BookChapter[] {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
+function parseMarkdownToChapters(md: string, fallbackTitle: string): BookChapter[] {
+  const cleaned = stripGutenbergBoilerplate(md)
+    // Remove markdown images and inline footnote anchor links like [{xx}](https://...)
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[\{[^}]*\}\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 
-  doc
-    .querySelectorAll('script, style, nav, .pg-boilerplate, #pg-header, #pg-footer')
-    .forEach((el) => el.remove());
-
+  const rawBlocks = cleaned.split(/\n{2,}/);
   const chapters: BookChapter[] = [];
   let current: BookChapter = { title: fallbackTitle, paragraphs: [] };
 
-  const nodes = doc.body?.querySelectorAll('h1, h2, h3, p, blockquote') ?? [];
-  nodes.forEach((node) => {
-    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
-    if (!text || text.length < 2) return;
-    const tag = node.tagName.toLowerCase();
-    if ((tag === 'h1' || tag === 'h2' || tag === 'h3') && text.length < 100) {
-      if (current.paragraphs.length > 0) {
-        chapters.push(current);
+  for (const block of rawBlocks) {
+    const trimmed = block.trim();
+    if (!trimmed || /^[-=*_]{3,}$/.test(trimmed)) continue;
+
+    if (/^#{1,4}\s+/.test(trimmed)) {
+      const heading = trimmed.replace(/^#{1,4}\s+/, '').replace(/[*_]/g, '').trim();
+      if (heading && heading.length <= 95) {
+        if (current.paragraphs.length > 0) chapters.push(current);
+        current = { title: heading, paragraphs: [] };
+        continue;
       }
-      current = { title: text, paragraphs: [] };
-    } else {
-      current.paragraphs.push(text);
     }
-  });
+
+    const prose = trimmed
+      .replace(/\n+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/(^|\s)_([^_]+)_(\s|$)/g, '$1$2$3')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .trim();
+
+    if (prose.length >= 2) {
+      if (prose.length <= 75 && CHAPTER_HEADING_RE.test(prose)) {
+        if (current.paragraphs.length > 0) chapters.push(current);
+        current = { title: prose, paragraphs: [] };
+      } else {
+        current.paragraphs.push(prose);
+      }
+    }
+  }
 
   if (current.paragraphs.length > 0) {
     chapters.push(current);

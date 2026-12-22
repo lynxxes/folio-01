@@ -894,6 +894,31 @@ class FolioAudioEngine {
     n.start(now);
     n.stop(now + 0.09);
   }
+
+  /** Warm 2-note mechanical confirmation chime when a Gutenberg book or EPUB finishes saving */
+  public playDownloadComplete(): void {
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 392.0, start: now, dur: 0.28 },
+      { freq: 587.33, start: now + 0.11, dur: 0.45 },
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, n.start);
+      g.gain.setValueAtTime(0.0001, n.start);
+      g.gain.linearRampToValueAtTime(0.08, n.start + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, n.start + n.dur);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(n.start);
+      osc.stop(n.start + n.dur + 0.04);
+    }
+    this.vibrate([10, 22, 14]);
+  }
 }
 
 export const audioEngine = new FolioAudioEngine();

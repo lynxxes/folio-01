@@ -10,7 +10,6 @@ import {
   AlphabetFilter,
   browseGutenbergCatalog,
   fetchGutenbergBook,
-  getInstantCuratedCatalog,
   GUTENBERG_COLLECTIONS,
 } from './services/GutenbergService';
 import { findPageForRatio, paginateBook } from './services/PaginationEngine';
@@ -101,12 +100,14 @@ export const App: React.FC = () => {
   const [collectionIndex, setCollectionIndex] = useState(0);
   const [letterIndex, setLetterIndex] = useState(0);
   const [catalogResults, setCatalogResults] = useState<GutendexBook[]>([]);
+  const [catalogTotalCount, setCatalogTotalCount] = useState(0);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogHasNext, setCatalogHasNext] = useState(false);
   const [catalogHasPrev, setCatalogHasPrev] = useState(false);
   const [selectedCatalogBook, setSelectedCatalogBook] = useState<GutendexBook | null>(null);
+  const [forceTyping, setForceTyping] = useState(false);
   const catalogLoadedOnceRef = useRef(false);
   const searchAbortRef = useRef<AbortController | null>(null);
 
@@ -272,22 +273,24 @@ export const App: React.FC = () => {
     [pages, totalChars, activeBook.id, isDualSpread, triggerEInkFlash]
   );
 
-  // Gutenberg Catalog fetching (instant curated shelf + live Gutendex merge)
+  // Gutenberg Catalog fetching across all ~29,000+ Project Gutenberg volumes (supports append pagination)
   const runCatalogFetch = useCallback(
-    async (query: string, collectionId: string, letter: AlphabetFilter, page: number) => {
+    async (
+      query: string,
+      collectionId: string,
+      letter: AlphabetFilter,
+      page: number,
+      append = false
+    ) => {
       searchAbortRef.current?.abort();
       const controller = new AbortController();
       searchAbortRef.current = controller;
 
-      // Populate instant curated Project Gutenberg volumes immediately on page 1 (0ms latency)
-      if (page === 1) {
-        const instant = getInstantCuratedCatalog({ query, collectionId, letter });
-        setCatalogResults(instant);
-      }
-
       setCatalogLoading(true);
       setCatalogError(null);
-      setSelectedCatalogBook(null);
+      if (!append) {
+        setSelectedCatalogBook(null);
+      }
 
       try {
         const res = await browseGutenbergCatalog({
@@ -298,7 +301,8 @@ export const App: React.FC = () => {
           signal: controller.signal,
         });
         if (searchAbortRef.current !== controller) return;
-        setCatalogResults(res.results);
+        setCatalogResults((prev) => (append ? [...prev, ...res.results] : res.results));
+        setCatalogTotalCount(res.count);
         setCatalogHasNext(Boolean(res.next));
         setCatalogHasPrev(Boolean(res.previous));
         setCatalogPage(page);
@@ -318,12 +322,40 @@ export const App: React.FC = () => {
   // Fetch catalog automatically when LIB > CATALOG is active or filters change
   useEffect(() => {
     if (screenMode !== 'lib' || libTab !== 'catalog') return;
-    const delay = catalogLoadedOnceRef.current ? 300 : 0;
+    const delay = catalogLoadedOnceRef.current ? 260 : 0;
     const t = window.setTimeout(() => {
-      runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, 1);
+      runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, 1, false);
     }, delay);
     return () => clearTimeout(t);
   }, [screenMode, libTab, catalogQuery, activeCollection.id, activeLetter, runCatalogFetch]);
+
+  // Seamless infinite browsing: when cursor reaches the Load More row, auto-append next 32 books!
+  useEffect(() => {
+    if (
+      screenMode === 'lib' &&
+      libTab === 'catalog' &&
+      !selectedCatalogBook &&
+      !catalogLoading &&
+      catalogHasNext &&
+      catalogResults.length > 0 &&
+      libCursor >= catalogResults.length + 2
+    ) {
+      runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, catalogPage + 1, true);
+    }
+  }, [
+    screenMode,
+    libTab,
+    selectedCatalogBook,
+    catalogLoading,
+    catalogHasNext,
+    catalogResults.length,
+    libCursor,
+    runCatalogFetch,
+    catalogQuery,
+    activeCollection.id,
+    activeLetter,
+    catalogPage,
+  ]);
 
   // Open a book cleanly
   const openBook = useCallback(
@@ -335,6 +367,7 @@ export const App: React.FC = () => {
       setScreenMode('read');
       setSelectedCatalogBook(null);
       setGoToPageOpen(false);
+      setForceTyping(false);
       triggerEInkFlash();
     },
     [triggerEInkFlash]
@@ -344,10 +377,11 @@ export const App: React.FC = () => {
   const handleFetchCatalogBook = useCallback(
     async (gBook: GutendexBook, mode: 'stream' | 'download') => {
       if (transferState?.active) return;
+      setCatalogError(null);
       setTransferState({
         active: true,
         label: mode === 'download' ? 'DOWNLOADING TO DEVICE' : 'STREAMING INTO RAM',
-        percent: 4,
+        percent: 5,
         detail: gBook.title,
       });
 
@@ -357,7 +391,7 @@ export const App: React.FC = () => {
             active: true,
             label: mode === 'download' ? 'DOWNLOADING TO DEVICE' : 'STREAMING INTO RAM',
             percent: pct,
-            detail: `${gBook.title} · ${formatBytes(bytes)}`,
+            detail: bytes > 0 ? `${gBook.title} · ${formatBytes(bytes)}` : gBook.title,
           });
         });
 
@@ -368,6 +402,7 @@ export const App: React.FC = () => {
         }
 
         setTransferState(null);
+        audioEngine.playDownloadComplete();
         openBook(fetched, 0);
       } catch (err) {
         setTransferState(null);
@@ -759,9 +794,8 @@ export const App: React.FC = () => {
           triggerEInkFlash();
           return;
         }
-        if (bookIdx === catalogResults.length && catalogHasNext) {
-          runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, catalogPage + 1);
-          setLibCursor(2);
+        if (bookIdx === catalogResults.length && catalogHasNext && !catalogLoading) {
+          runCatalogFetch(catalogQuery, activeCollection.id, activeLetter, catalogPage + 1, true);
           return;
         }
       } else if (libTab === 'on-device' && deviceBooks[libCursor]) {
@@ -1308,6 +1342,86 @@ export const App: React.FC = () => {
     Math.max(1, Math.round(((currentPage + (isDualSpread ? 2 : 1)) / Math.max(1, pages.length)) * 100))
   );
 
+  const menuActive = !isSleeping && (tutorialStep !== null || screenMode !== 'read');
+
+  // Crystal-clear contextual labels for the big paddles & giant burnt-orange primary action button
+  const prevPaddleLabel =
+    tutorialStep !== null ? 'PREV' : screenMode === 'read' ? 'PREV' : 'TAB';
+  const nextPaddleLabel =
+    tutorialStep !== null ? 'NEXT' : screenMode === 'read' ? 'NEXT' : 'TAB';
+
+  const markPaddleLabel = useMemo(() => {
+    if (tutorialStep !== null) return 'SKIP';
+    if (screenMode === 'read') return isCurrentBookmarked ? '◉ MARK' : '○ MARK';
+    if (screenMode === 'lib') {
+      if (libTab === 'catalog') return '⬇ DL';
+      if (libTab === 'on-device') return '✕ DEL';
+      if (libTab === 'bookmarks') return '✕ DEL';
+      return 'OK';
+    }
+    return 'OK';
+  }, [tutorialStep, screenMode, isCurrentBookmarked, libTab]);
+
+  const primaryActionLabel = useMemo(() => {
+    if (tutorialStep !== null) {
+      return tutorialStep < 2 ? 'NEXT CARD ▶' : 'START READING ▶';
+    }
+    if (screenMode === 'lib') {
+      if (libTab === 'catalog') {
+        if (selectedCatalogBook) {
+          return dossierAction === 'download' ? '⬇ DOWNLOAD & READ' : '▶ STREAM NOW';
+        }
+        if (libCursor === 0) return 'NEXT COLLECTION ▶';
+        if (libCursor === 1) return 'NEXT LETTER ▶';
+        if (catalogResults.length > 0 && libCursor === catalogResults.length + 2) {
+          return 'LOAD +32 BOOKS';
+        }
+        return 'OPEN / DOWNLOAD';
+      }
+      if (libTab === 'on-device') return 'OPEN BOOK';
+      if (libTab === 'starter') return 'OPEN CLASSIC';
+      if (libTab === 'bookmarks') return 'JUMP TO MARK';
+      if (libTab === 'import') return 'SELECT .EPUB FILE';
+    }
+    if (screenMode === 'sys') {
+      if (sysTab === 'themes') return 'APPLY THEME';
+      if (sysTab === 'audio' && sysCursor === 6) return 'PLAY BOOT SOUND';
+      if (sysTab === 'hardware' && sysCursor === 1) return 'GRANT GYRO ACCESS';
+      if (sysTab === 'hardware' && sysCursor === 2) return 'OPEN BRIEFING';
+      return 'TOGGLE / NEXT';
+    }
+    return 'OK / SELECT';
+  }, [
+    tutorialStep,
+    screenMode,
+    libTab,
+    selectedCatalogBook,
+    dossierAction,
+    libCursor,
+    catalogResults.length,
+    sysTab,
+    sysCursor,
+  ]);
+
+  const handleMarkOrContextualAction = useCallback(() => {
+    if (tutorialStep !== null) {
+      audioEngine.playModeClick();
+      dismissTutorial();
+      return;
+    }
+    if (screenMode === 'sys') {
+      audioEngine.playModeClick();
+      handleButtonA();
+      return;
+    }
+    if (screenMode === 'lib' && (libTab === 'starter' || libTab === 'import')) {
+      audioEngine.playModeClick();
+      handleButtonA();
+      return;
+    }
+    handleToggleMark();
+  }, [tutorialStep, dismissTutorial, screenMode, handleButtonA, libTab, handleToggleMark]);
+
   return (
     <>
       {/* Hidden EPUB file picker triggered from hardware OK / ↵ inside LIB > EPUB */}
@@ -1335,13 +1449,32 @@ export const App: React.FC = () => {
         readPercent={readPercent}
         odometerMode={odometerMode}
         isBookmarked={isCurrentBookmarked}
+        menuActive={menuActive}
+        primaryActionLabel={primaryActionLabel}
+        prevPaddleLabel={prevPaddleLabel}
+        nextPaddleLabel={nextPaddleLabel}
+        markPaddleLabel={markPaddleLabel}
+        forceTyping={forceTyping}
+        onTypingModeChange={(typing) => {
+          setForceTyping(typing);
+          if (typing && screenMode === 'lib' && libTab !== 'catalog') {
+            setLibTab('catalog');
+            setSelectedCatalogBook(null);
+            setLibCursor(2);
+          } else if (typing && screenMode === 'sys') {
+            setScreenMode('lib');
+            setLibTab('catalog');
+            setSelectedCatalogBook(null);
+            setLibCursor(2);
+          }
+        }}
         onToggleLib={handleToggleLib}
         onToggleSys={handleToggleSys}
         onTogglePower={handleTogglePower}
         onPrevPage={handlePrevPaddle}
         onNextPage={handleNextPaddle}
         onRollerStep={handleRollerStep}
-        onToggleMark={handleToggleMark}
+        onToggleMark={handleMarkOrContextualAction}
         onOdometerClick={() => {
           audioEngine.unlock(false);
           audioEngine.playModeClick();
@@ -1375,6 +1508,7 @@ export const App: React.FC = () => {
           catalogCollectionLabel={activeCollection.label}
           catalogLetter={activeLetter}
           catalogResults={catalogResults}
+          catalogTotalCount={catalogTotalCount}
           catalogLoading={catalogLoading}
           catalogError={catalogError}
           catalogPage={catalogPage}

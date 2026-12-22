@@ -117,6 +117,7 @@ export type SysTab = 'display' | 'themes' | 'audio' | 'hardware';
 
 export interface GutendexBook {
   id: number;
+  iaIdentifier?: string;
   title: string;
   authors: { name: string; birth_year?: number | null; death_year?: number | null }[];
   subjects: string[];

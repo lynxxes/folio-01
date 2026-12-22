@@ -17,6 +17,13 @@ interface ChassisProps {
   readPercent: number;
   odometerMode: 'percent' | 'page';
   isBookmarked: boolean;
+  menuActive: boolean;
+  primaryActionLabel: string;
+  prevPaddleLabel: string;
+  nextPaddleLabel: string;
+  markPaddleLabel: string;
+  forceTyping: boolean;
+  onTypingModeChange: (typing: boolean) => void;
   onToggleLib: () => void;
   onToggleSys: () => void;
   onTogglePower: () => void;
@@ -79,6 +86,13 @@ export const Chassis: React.FC<ChassisProps> = ({
   readPercent,
   odometerMode,
   isBookmarked,
+  menuActive,
+  primaryActionLabel,
+  prevPaddleLabel,
+  nextPaddleLabel,
+  markPaddleLabel,
+  forceTyping,
+  onTypingModeChange,
   onToggleLib,
   onToggleSys,
   onTogglePower,
@@ -138,7 +152,7 @@ export const Chassis: React.FC<ChassisProps> = ({
   const speakerCols = Math.max(34, Math.min(96, Math.floor((viewportWidth - 36) / 7)));
 
   const renderActionDeck = () => (
-    <div className="grid grid-cols-[1.15fr_1.15fr_0.92fr] gap-2.5">
+    <div className="grid grid-cols-[1.15fr_1.15fr_0.95fr] gap-2.5">
       <div className="hw-paddle-well">
         <button
           id="hw-paddle-prev"
@@ -151,7 +165,7 @@ export const Chassis: React.FC<ChassisProps> = ({
           }}
         >
           <span>◀</span>
-          <span>PREV</span>
+          <span>{prevPaddleLabel}</span>
         </button>
       </div>
 
@@ -166,7 +180,7 @@ export const Chassis: React.FC<ChassisProps> = ({
             onNextPage();
           }}
         >
-          <span>NEXT</span>
+          <span>{nextPaddleLabel}</span>
           <span>▶</span>
         </button>
       </div>
@@ -175,12 +189,11 @@ export const Chassis: React.FC<ChassisProps> = ({
         <button
           id="hw-btn-mark"
           type="button"
-          className={`hw-mark-btn ${isBookmarked ? 'is-marked' : ''}`}
+          className={`hw-mark-btn ${isBookmarked || menuActive ? 'is-marked' : ''}`}
           onClick={onToggleMark}
           aria-pressed={isBookmarked}
         >
-          <span>{isBookmarked ? '◉' : '○'}</span>
-          <span>MARK</span>
+          <span>{markPaddleLabel}</span>
         </button>
       </div>
     </div>
@@ -201,7 +214,7 @@ export const Chassis: React.FC<ChassisProps> = ({
         <div className="chassis-specular" aria-hidden="true" />
 
         {/* ================================================================
-            1. TOP HARDWARE BAR (EXACT REFERENCE SILHOUETTE)
+            1. TOP HARDWARE BAR
            ================================================================ */}
         <header className="relative z-10 flex items-center justify-between gap-2 pb-1.5 hw-noselect shrink-0">
           <div className="flex flex-col leading-tight min-w-0">
@@ -220,7 +233,6 @@ export const Chassis: React.FC<ChassisProps> = ({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {/* Recessed LIB | ☀ SYS dual toggle module */}
             <div className="top-mode-well" role="group" aria-label="Library and System Toggles">
               <button
                 id="hw-btn-lib"
@@ -252,7 +264,6 @@ export const Chassis: React.FC<ChassisProps> = ({
               </button>
             </div>
 
-            {/* Glowing Amber PWR LED Jewel + engraved micro-label underneath */}
             <button
               id="hw-btn-pwr"
               type="button"
@@ -274,7 +285,6 @@ export const Chassis: React.FC<ChassisProps> = ({
           </div>
         </header>
 
-        {/* Full-bleed top housing seam */}
         <div className="relative z-10 mb-2 hw-seam-full" aria-hidden="true" />
 
         {/* ================================================================
@@ -291,11 +301,9 @@ export const Chassis: React.FC<ChassisProps> = ({
             3–5. UNCLUTTERED HARDWARE CONTROL DECK
            ================================================================ */}
         {isLandscapeFolio ? (
-          /* iPad / Desktop Landscape — Two-Page Folio Console Deck */
           <>
             <div className="relative z-10 my-2 hw-seam-full" aria-hidden="true" />
             <section className="relative z-10 shrink-0 grid grid-cols-[1fr_2px_1.15fr] gap-4 items-center hw-noselect">
-              {/* Left Console Wing: Roller + % Odometer + Action Deck */}
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-start gap-3">
                   <PageRoller
@@ -314,7 +322,6 @@ export const Chassis: React.FC<ChassisProps> = ({
                 {renderActionDeck()}
               </div>
 
-              {/* Vertical Machined Seam */}
               <div
                 className="self-stretch w-[2px]"
                 style={{
@@ -324,14 +331,17 @@ export const Chassis: React.FC<ChassisProps> = ({
                 aria-hidden="true"
               />
 
-              {/* Right Console Wing: Sculpted Oval-Pill Kindle Keyboard */}
-              <MiniKeyboard onKey={onKeyboardAction} />
+              <MiniKeyboard
+                onKey={onKeyboardAction}
+                menuActive={menuActive}
+                primaryActionLabel={primaryActionLabel}
+                forceTyping={forceTyping}
+                onTypingModeChange={onTypingModeChange}
+              />
             </section>
           </>
         ) : (
-          /* Portrait Phone / iPad Handheld Deck — EXACT Reference Proportions */
           <section className="relative z-10 shrink-0 flex flex-col hw-noselect">
-            {/* Roller + Mechanical % Read Odometer */}
             <div className="flex items-start gap-3 pt-2.5 pb-2">
               <PageRoller
                 onStep={onRollerStep}
@@ -348,15 +358,17 @@ export const Chassis: React.FC<ChassisProps> = ({
             </div>
 
             <div className="my-1.5 hw-seam-full" aria-hidden="true" />
-
-            {/* Action Deck: PREV | NEXT | MARK */}
             <div className="py-1">{renderActionDeck()}</div>
-
             <div className="my-1.5 hw-seam-full" aria-hidden="true" />
 
-            {/* Iconic Sculpted Oval-Pill Kindle Keyboard with Inverted-T Arrows & BACK/OK */}
             <div className="pt-1 pb-1">
-              <MiniKeyboard onKey={onKeyboardAction} />
+              <MiniKeyboard
+                onKey={onKeyboardAction}
+                menuActive={menuActive}
+                primaryActionLabel={primaryActionLabel}
+                forceTyping={forceTyping}
+                onTypingModeChange={onTypingModeChange}
+              />
             </div>
           </section>
         )}
