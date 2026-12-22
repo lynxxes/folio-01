@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chassis } from './components/Chassis';
 import { EInkScreen, ThemeSubTab } from './components/EInkScreen';
 import { HardwareKeyAction } from './components/MiniKeyboard';
+import { OwnerStatsDashboard } from './components/OwnerStatsDashboard';
 import { STARTER_BOOKS } from './data/starterBooks';
 import { audioEngine, MUSIC_STATIONS } from './services/AudioEngine';
 import { importEpubFile } from './services/EpubImporter';
@@ -14,6 +15,7 @@ import {
 } from './services/GutenbergService';
 import { findPageForRatio, paginateBook } from './services/PaginationEngine';
 import { formatBytes, storageService } from './services/StorageService';
+import { telemetryService } from './services/TelemetryService';
 import {
   applyThemesToDocument,
   CHASSIS_THEMES,
@@ -60,7 +62,18 @@ function getIsLandscapeFolio(): boolean {
   return window.innerWidth >= 720 && window.innerWidth > window.innerHeight;
 }
 
+function isStatsRouteActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return (
+    params.get('stats') === '1' ||
+    /\/stats\/?$/.test(window.location.pathname) ||
+    window.location.hash.includes('stats')
+  );
+}
+
 export const App: React.FC = () => {
+  const [showOwnerStats, setShowOwnerStats] = useState<boolean>(isStatsRouteActive);
   const [settings, setSettings] = useState<FolioSettings>(() => storageService.loadSettings());
   const [isLandscapeFolio, setIsLandscapeFolio] = useState<boolean>(getIsLandscapeFolio);
   const [screenMode, setScreenMode] = useState<ScreenMode>('read');
@@ -139,6 +152,44 @@ export const App: React.FC = () => {
       : 'AUTO / POINTER PARALLAX';
   });
 
+  const openOwnerStats = useCallback(() => {
+    setShowOwnerStats(true);
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('stats', '1');
+      window.history.replaceState({}, '', u.toString());
+    } catch {
+      // ignore history errors in sandboxed frames
+    }
+  }, []);
+
+  const closeOwnerStats = useCallback(() => {
+    setShowOwnerStats(false);
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete('stats');
+      if (/\/stats\/?$/.test(u.pathname)) {
+        u.pathname = u.pathname.replace(/\/stats\/?$/, '/');
+      }
+      if (u.hash.includes('stats')) {
+        u.hash = '';
+      }
+      window.history.replaceState({}, '', u.toString());
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncRoute = () => setShowOwnerStats(isStatsRouteActive());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
   const triggerEInkFlash = useCallback(() => {
     setFlashNonce((n) => n + 1);
     audioEngine.playEInkRefresh();
@@ -146,6 +197,7 @@ export const App: React.FC = () => {
 
   const triggerMonitorBoot = useCallback(() => {
     setBootNonce((n) => n + 1);
+    telemetryService.trackBootFlash();
   }, []);
 
   const triggerMonitorPowerOff = useCallback(() => {
@@ -155,6 +207,7 @@ export const App: React.FC = () => {
   // Attempt immediate startup audio on mount (works in installed PWAs), and unlock cleanly
   // with full old-monitor flash + degauss + low-level hum on first user gesture if suspended
   useEffect(() => {
+    if (showOwnerStats) return;
     audioEngine.tryAutoStart();
 
     const handleFirstGesture = (ev: Event) => {
@@ -175,7 +228,50 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', handleFirstGesture, true);
       window.removeEventListener('keydown', handleFirstGesture, true);
     };
-  }, [triggerMonitorBoot]);
+  }, [showOwnerStats, triggerMonitorBoot]);
+
+  // Start anonymous batched telemetry for FOLIO-01 readers (skip while viewing Owner Stats Console)
+  useEffect(() => {
+    if (showOwnerStats) return;
+    telemetryService.start({
+      chassis: settings.chassisTheme,
+      screen: settings.screenTheme,
+      font: settings.readingFont,
+      station: settings.musicPreset,
+      radioPlaying: settings.musicEnabled && settings.soundEnabled,
+      gyroGlareOn: settings.tiltLightEnabled,
+      isLandscapeFolio,
+      isSleeping,
+      currentBook: activeBook.title,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOwnerStats]);
+
+  // Keep live telemetry state synchronized with hardware setup, radio & active volume
+  useEffect(() => {
+    telemetryService.syncState({
+      chassis: settings.chassisTheme,
+      screen: settings.screenTheme,
+      font: settings.readingFont,
+      station: settings.musicPreset,
+      radioPlaying: settings.musicEnabled && settings.soundEnabled,
+      gyroGlareOn: settings.tiltLightEnabled,
+      isLandscapeFolio,
+      isSleeping,
+      currentBook: activeBook.title,
+    });
+  }, [
+    settings.chassisTheme,
+    settings.screenTheme,
+    settings.readingFont,
+    settings.musicPreset,
+    settings.musicEnabled,
+    settings.soundEnabled,
+    settings.tiltLightEnabled,
+    isLandscapeFolio,
+    isSleeping,
+    activeBook.title,
+  ]);
 
   const activeReadingFont = useMemo(
     () => getReadingFont(settings.readingFont),
@@ -313,7 +409,12 @@ export const App: React.FC = () => {
       if (isDualSpread && clamped % 2 === 1 && clamped > 0) {
         clamped -= 1;
       }
-      setCurrentPage(clamped);
+      setCurrentPage((prev) => {
+        if (clamped !== prev) {
+          telemetryService.trackPageTurn(Math.max(1, Math.abs(clamped - prev)), activeBook.title);
+        }
+        return clamped;
+      });
       const pg = pages[clamped];
       const ratio = pg ? pg.startOffset / Math.max(1, totalChars) : 0;
       readingRatioRef.current = ratio;
@@ -325,7 +426,7 @@ export const App: React.FC = () => {
       });
       if (withFlash) triggerEInkFlash();
     },
-    [pages, totalChars, activeBook.id, isDualSpread, triggerEInkFlash]
+    [pages, totalChars, activeBook.id, activeBook.title, isDualSpread, triggerEInkFlash]
   );
 
   // Gutenberg Catalog fetching across all ~29,000+ Project Gutenberg volumes (supports append pagination)
@@ -345,6 +446,9 @@ export const App: React.FC = () => {
       setCatalogError(null);
       if (!append) {
         setSelectedCatalogBook(null);
+        if (query.trim().length > 0 && page === 1) {
+          telemetryService.trackSearch();
+        }
       }
 
       try {
@@ -456,6 +560,7 @@ export const App: React.FC = () => {
           setDeviceBooks(updatedList);
         }
 
+        telemetryService.trackBookAction(mode, fetched.title);
         setTransferState(null);
         audioEngine.playDownloadComplete();
         openBook(fetched, 0);
@@ -491,6 +596,7 @@ export const App: React.FC = () => {
         await storageService.saveBookToDevice(book);
         const list = await storageService.listDeviceBooks();
         setDeviceBooks(list);
+        telemetryService.trackBookAction('epub', book.title);
         setTransferState(null);
         openBook(book, 0);
       } catch (err) {
@@ -560,6 +666,7 @@ export const App: React.FC = () => {
   // Contextual MARK hardware button
   const handleToggleMark = useCallback(() => {
     audioEngine.unlock(false);
+    telemetryService.trackButton('mark');
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
@@ -624,6 +731,7 @@ export const App: React.FC = () => {
       setBookmarks(next);
       storageService.saveBookmarks(next);
       audioEngine.playMarkSnick(true);
+      telemetryService.trackBookmarkDropped();
     }
   }, [
     isSleeping,
@@ -699,7 +807,7 @@ export const App: React.FC = () => {
       return SCREEN_THEMES.length - 1;
     }
     if (sysTab === 'audio') return 6 + MUSIC_STATIONS.length; // 0..6 controls + 10 direct stations
-    return 2; // hardware (tilt, ios gyro, replay owner's briefing)
+    return 3; // hardware (tilt, ios gyro, replay owner's briefing, owner stats console)
   }, [sysTab, themeSubTab]);
 
   const dismissTutorial = useCallback(() => {
@@ -810,6 +918,8 @@ export const App: React.FC = () => {
           setScreenMode('read');
           setTutorialStep(0);
           triggerEInkFlash();
+        } else if (sysCursor === 3) {
+          openOwnerStats();
         }
       }
     },
@@ -821,6 +931,7 @@ export const App: React.FC = () => {
       triggerEInkFlash,
       triggerMonitorBoot,
       handleRequestMotionPermission,
+      openOwnerStats,
     ]
   );
 
@@ -1121,6 +1232,7 @@ export const App: React.FC = () => {
 
   // PREV / NEXT paddles: pages in READ, tutorial cards in Briefing, top-level tabs in LIB & SYS
   const handlePrevPaddle = useCallback(() => {
+    telemetryService.trackButton('paddle');
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
@@ -1158,6 +1270,7 @@ export const App: React.FC = () => {
   ]);
 
   const handleNextPaddle = useCallback(() => {
+    telemetryService.trackButton('paddle');
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
@@ -1198,6 +1311,7 @@ export const App: React.FC = () => {
   const handleRollerStep = useCallback(
     (delta: number) => {
       if (isSleeping) return;
+      telemetryService.trackRollerTicks(Math.max(1, Math.abs(delta)));
       if (tutorialStep !== null) {
         if (delta > 0) advanceTutorial();
         else retreatTutorial();
@@ -1230,6 +1344,7 @@ export const App: React.FC = () => {
 
   // Top Bar LIB (brown) / SYS (gray) / PWR hardware push-button toggles
   const handleToggleLib = useCallback(() => {
+    telemetryService.trackButton('lib');
     const wokeFromSleep = isSleeping;
     if (isSleeping) {
       setIsSleeping(false);
@@ -1254,6 +1369,7 @@ export const App: React.FC = () => {
   }, [isSleeping, tutorialStep, libTab, triggerEInkFlash, triggerMonitorBoot]);
 
   const handleToggleSys = useCallback(() => {
+    telemetryService.trackButton('sys');
     const wokeFromSleep = isSleeping;
     if (isSleeping) {
       setIsSleeping(false);
@@ -1292,6 +1408,7 @@ export const App: React.FC = () => {
   // Unified Chicklet + Physical Keyboard Handler
   const handleHardwareKey = useCallback(
     (action: HardwareKeyAction) => {
+      telemetryService.trackButton('key');
       if (isSleeping) {
         setIsSleeping(false);
         audioEngine.playStartup();
@@ -1393,6 +1510,7 @@ export const App: React.FC = () => {
 
   // Physical Keyboard bindings for Desktop & iPad external keyboards
   useEffect(() => {
+    if (showOwnerStats) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -1436,7 +1554,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleHardwareKey, handleButtonA, handleButtonB, handleDpad]);
+  }, [showOwnerStats, handleHardwareKey, handleButtonA, handleButtonB, handleDpad]);
 
   const readPercent = Math.min(
     100,
@@ -1499,6 +1617,7 @@ export const App: React.FC = () => {
       }
       if (sysTab === 'hardware' && sysCursor === 1) return 'GRANT GYRO ACCESS';
       if (sysTab === 'hardware' && sysCursor === 2) return 'OPEN BRIEFING';
+      if (sysTab === 'hardware' && sysCursor === 3) return 'OPEN STATS CONSOLE';
       return 'TOGGLE / NEXT';
     }
     return 'OK / SELECT';
@@ -1534,6 +1653,10 @@ export const App: React.FC = () => {
     }
     handleToggleMark();
   }, [tutorialStep, dismissTutorial, screenMode, handleButtonA, libTab, handleToggleMark]);
+
+  if (showOwnerStats) {
+    return <OwnerStatsDashboard onExit={closeOwnerStats} />;
+  }
 
   return (
     <>

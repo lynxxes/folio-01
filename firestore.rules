@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection telemetry_global (docId: 'summary'): server-aggregated FOLIO-01 usage counters,
+//   hardware foley counts, and theme/font/radio/book leaderboards (fields: totalSessions,
+//   totalUniqueReaders, totalPagesTurned, totalReadingSeconds, totalRadioSeconds, totalRollerTicks,
+//   totalButtonClacks, maps, updatedAt timestamp).
+// - Collection telemetry_readers (docId: visitorId ^[a-zA-Z0-9_-]{8,48}$): server-managed
+//   anonymous reader unit profiles (fields: visitorId, callsign, deviceType, orientation, viewport,
+//   timezone, pwaInstalled, counters, currentBook, currentChassis, currentScreen, currentFont,
+//   currentStation, radioPlaying, gyroGlareOn, sourceOrigin, firstSeenAt, lastSeenAt).
+// - Collection telemetry_daily (docId: YYYY-MM-DD): server-aggregated daily trend buckets
+//   (fields: dateKey, sessions, pagesTurned, readingSeconds, radioSeconds, rollerTicks,
+//   buttonClacks, downloads, updatedAt).
+//
+// Access Matrix:
+// - /telemetry_global/{docId}: get/list -> owner admin only (verified email == colinswags@gmail.com);
+//   create/update/delete -> denied for all browser clients (written exclusively by server Admin SDK).
+// - /telemetry_readers/{visitorId}: get/list -> owner admin only; create/update/delete -> denied for clients.
+// - /telemetry_daily/{dateKey}: get/list -> owner admin only; create/update/delete -> denied for clients.
+// - All other paths: explicitly denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'colinswags@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /telemetry_global/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /telemetry_readers/{visitorId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /telemetry_daily/{dateKey} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

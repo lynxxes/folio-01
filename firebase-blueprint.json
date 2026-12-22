@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "TelemetryGlobalSummary": {
+      "title": "Telemetry Global Summary",
+      "description": "Server-aggregated global usage counters, hardware foley counts, and theme/font/radio/book leaderboards for FOLIO-01.",
+      "type": "object",
+      "properties": {
+        "totalSessions": { "type": "number", "description": "Total reading sessions started across all users" },
+        "totalUniqueReaders": { "type": "number", "description": "Total distinct anonymous reader units seen" },
+        "totalPagesTurned": { "type": "number", "description": "Cumulative pages turned across all readers" },
+        "totalReadingSeconds": { "type": "number", "description": "Cumulative active reading seconds" },
+        "totalRadioSeconds": { "type": "number", "description": "Cumulative active Reading Radio listening seconds" },
+        "totalRollerTicks": { "type": "number", "description": "Cumulative knurled brass roller detent ticks spun" },
+        "totalButtonClacks": { "type": "number", "description": "Total physical hardware button clacks" },
+        "totalLibPresses": { "type": "number", "description": "Total matte-brown LIB switch presses" },
+        "totalSysPresses": { "type": "number", "description": "Total matte-gray SYS switch presses" },
+        "totalMarkPresses": { "type": "number", "description": "Total amber MARK button presses" },
+        "totalBookmarksDropped": { "type": "number", "description": "Total ribbon bookmarks dropped" },
+        "totalGutenbergDownloads": { "type": "number", "description": "Total Project Gutenberg books saved offline" },
+        "totalGutenbergStreams": { "type": "number", "description": "Total Project Gutenberg books streamed in RAM" },
+        "totalEpubImports": { "type": "number", "description": "Total local .epub files imported" },
+        "totalCrtBootFlashes": { "type": "number", "description": "Total old-monitor CRT power-on flash sequences" },
+        "totalSearches": { "type": "number", "description": "Total live catalog searches performed" },
+        "totalGyroGlareToggles": { "type": "number", "description": "Total times Gyro Glass Glare was enabled" },
+        "chassisCounts": { "type": "object", "description": "Map of chassis theme IDs to selection counts" },
+        "screenCounts": { "type": "object", "description": "Map of LCD screen theme IDs to selection counts" },
+        "fontCounts": { "type": "object", "description": "Map of reading font IDs to selection counts" },
+        "stationCounts": { "type": "object", "description": "Map of Reading Radio station IDs to tune counts" },
+        "deviceCounts": { "type": "object", "description": "Map of device classes (iPhone, iPad, Mac, etc.) to counts" },
+        "orientationCounts": { "type": "object", "description": "Map of portrait vs landscape-folio session counts" },
+        "hourOfDayCounts": { "type": "object", "description": "Map of local hour-of-day (00..23) activity counts" },
+        "bookReads": { "type": "object", "description": "Map of sanitized book titles to open/page counts" },
+        "bookDownloads": { "type": "object", "description": "Map of sanitized book titles to offline download counts" },
+        "updatedAt": { "type": "string", "description": "Server timestamp of latest update" }
+      },
+      "required": ["totalSessions", "totalPagesTurned", "updatedAt"]
+    },
+    "TelemetryReaderUnit": {
+      "title": "Telemetry Reader Unit",
+      "description": "Server-managed anonymous reader unit profile tracking live presence, hardware setup, current book, and cumulative activity.",
+      "type": "object",
+      "properties": {
+        "visitorId": { "type": "string", "maxLength": 48, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "callsign": { "type": "string", "maxLength": 32 },
+        "deviceType": { "type": "string", "maxLength": 32 },
+        "orientation": { "type": "string", "maxLength": 24 },
+        "viewport": { "type": "string", "maxLength": 24 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "pwaInstalled": { "type": "boolean" },
+        "sessionsCount": { "type": "number" },
+        "pagesTurned": { "type": "number" },
+        "readingSeconds": { "type": "number" },
+        "radioSeconds": { "type": "number" },
+        "rollerTicks": { "type": "number" },
+        "buttonClacks": { "type": "number" },
+        "downloadsCount": { "type": "number" },
+        "bookmarksCount": { "type": "number" },
+        "currentBook": { "type": "string", "maxLength": 120 },
+        "currentChassis": { "type": "string", "maxLength": 40 },
+        "currentScreen": { "type": "string", "maxLength": 40 },
+        "currentFont": { "type": "string", "maxLength": 40 },
+        "currentStation": { "type": "string", "maxLength": 40 },
+        "radioPlaying": { "type": "boolean" },
+        "gyroGlareOn": { "type": "boolean" },
+        "sourceOrigin": { "type": "string", "maxLength": 120 },
+        "firstSeenAt": { "type": "string" },
+        "lastSeenAt": { "type": "string" }
+      },
+      "required": ["visitorId", "callsign", "deviceType", "firstSeenAt", "lastSeenAt"]
+    },
+    "TelemetryDailyBucket": {
+      "title": "Telemetry Daily Bucket",
+      "description": "Server-aggregated daily activity rollups keyed by YYYY-MM-DD for 14-day trend charts.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "sessions": { "type": "number" },
+        "pagesTurned": { "type": "number" },
+        "readingSeconds": { "type": "number" },
+        "radioSeconds": { "type": "number" },
+        "rollerTicks": { "type": "number" },
+        "buttonClacks": { "type": "number" },
+        "downloads": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["dateKey", "sessions", "pagesTurned", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/telemetry_global/{docId}": {
+      "schema": "TelemetryGlobalSummary",
+      "description": "Global FOLIO-01 telemetry summary document (docId='summary'), server-written and owner-readable only."
+    },
+    "/telemetry_readers/{visitorId}": {
+      "schema": "TelemetryReaderUnit",
+      "description": "Per-unit anonymous reader telemetry and live presence records, server-written and owner-readable only."
+    },
+    "/telemetry_daily/{dateKey}": {
+      "schema": "TelemetryDailyBucket",
+      "description": "Daily rolled-up telemetry buckets for trend charts, server-written and owner-readable only."
+    }
+  }
+}

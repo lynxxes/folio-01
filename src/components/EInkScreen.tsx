@@ -1279,6 +1279,12 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       sublabel="Replay first-boot welcome & hardware tour"
                       rightText="OK OPEN"
                     />
+                    <RetroRow
+                      selected={sysCursor === 3}
+                      label="OWNER STATS CONSOLE"
+                      sublabel="Live readers, telemetry, radio & fun records"
+                      rightText="OK LAUNCH"
+                    />
                     <div className="mt-1 border border-[var(--screen-rule)] p-2 flex flex-col gap-1 text-[8.5px] opacity-85">
                       <div className="font-bold tracking-[0.14em]">FOLIO-01 // SYSTEM TELEMETRY</div>
                       <div>
