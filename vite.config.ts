@@ -16,7 +16,7 @@ export default defineConfig({
         short_name: 'FOLIO-01',
         description: 'Tactile retro physical e-reader PWA with Project Gutenberg streaming/downloads and local EPUB support.',
         theme_color: '#E6E1D5',
-        background_color: '#1E1E20',
+        background_color: '#E6E1D5',
         display: 'standalone',
         orientation: 'any',
         scope: './',

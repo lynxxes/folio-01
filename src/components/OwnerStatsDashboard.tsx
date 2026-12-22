@@ -377,8 +377,16 @@ export const OwnerStatsDashboard: React.FC<OwnerStatsDashboardProps> = ({ onExit
   }, [stats?.readers, readerFilter]);
 
   return (
-    <div className="min-h-dvh w-full bg-[#141311] text-[#eae3d2] overflow-y-auto">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 flex flex-col gap-5">
+    <div
+      className="fixed inset-0 w-full h-full bg-[#141311] text-[#eae3d2] overflow-y-auto"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+      }}
+    >
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col gap-5">
         {/* Top Instrument Console Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#33302b] pb-4">
           <div className="flex items-center gap-3">

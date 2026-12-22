@@ -10,32 +10,33 @@
   --font-hw: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
 
   /* Fluid infinitely scalable hardware proportions (iPhone -> iPad Portrait -> iPad Pro Landscape -> 4K) */
-  --hw-roller-h: clamp(34px, 4.7dvh, 50px);
-  --hw-odo-h: clamp(34px, 4.7dvh, 50px);
+  --hw-roller-h: clamp(32px, 4.5vh, 48px);
+  --hw-odo-h: clamp(32px, 4.5vh, 48px);
   --hw-odo-w: clamp(16px, 2.15vw, 24px);
-  --hw-paddle-h: clamp(30px, 4.1dvh, 44px);
-  --hw-key-h: clamp(24px, 3.25dvh, 38px);
+  --hw-paddle-h: clamp(29px, 4vh, 43px);
+  --hw-key-h: clamp(24px, 3.15vh, 37px);
   --hw-key-font: clamp(9.5px, 1.3vmin, 14px);
+  --hw-pad-x: clamp(12px, 2.6vw, 28px);
 }
 
 @media (min-width: 680px) and (orientation: portrait) {
   :root {
-    --hw-roller-h: clamp(40px, 4.4dvh, 54px);
-    --hw-odo-h: clamp(40px, 4.4dvh, 54px);
+    --hw-roller-h: clamp(40px, 4.3vh, 54px);
+    --hw-odo-h: clamp(40px, 4.3vh, 54px);
     --hw-odo-w: clamp(20px, 2.4vw, 28px);
-    --hw-paddle-h: clamp(36px, 3.9dvh, 48px);
-    --hw-key-h: clamp(29px, 3.1dvh, 42px);
+    --hw-paddle-h: clamp(36px, 3.8vh, 48px);
+    --hw-key-h: clamp(29px, 3.1vh, 42px);
     --hw-key-font: clamp(11px, 1.4vmin, 15px);
   }
 }
 
 @media (min-width: 720px) and (orientation: landscape) {
   :root {
-    --hw-roller-h: clamp(34px, 4.8dvh, 48px);
-    --hw-odo-h: clamp(34px, 4.8dvh, 48px);
+    --hw-roller-h: clamp(34px, 4.6vh, 48px);
+    --hw-odo-h: clamp(34px, 4.6vh, 48px);
     --hw-odo-w: clamp(17px, 1.8vw, 24px);
-    --hw-paddle-h: clamp(30px, 4.3dvh, 44px);
-    --hw-key-h: clamp(23px, 3.2dvh, 36px);
+    --hw-paddle-h: clamp(30px, 4.1vh, 44px);
+    --hw-key-h: clamp(23px, 3.1vh, 36px);
     --hw-key-font: clamp(9.5px, 1.25vmin, 13.5px);
   }
 }
@@ -51,10 +52,11 @@ body,
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
+  min-height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  background: #141416;
+  background-color: var(--chassis-bg, #E6E1D5);
   color: var(--chassis-ink, #3b3730);
   font-family: var(--font-hw);
   -webkit-font-smoothing: antialiased;
@@ -68,27 +70,31 @@ body,
 
 /* ==========================================================================
    REALISTIC GRITTY MOLDED HANDHELD CHASSIS (100% FULL-BLEED SCALABLE)
+   Uses position: fixed; inset: 0 so iOS Home Screen standalone PWAs fill
+   100% edge-to-edge without the WebKit 100dvh bottom black gap.
    ========================================================================== */
 .folio-stage {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   display: flex;
   align-items: stretch;
   justify-content: stretch;
-  background: var(--chassis-bg-deep, #141416);
+  background-color: var(--chassis-bg, #E6E1D5);
   overflow: hidden;
 }
 
 .folio-device {
   position: relative;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   background:
     radial-gradient(ellipse 115% 65% at 50% 0%, rgba(255, 255, 255, 0.22) 0%, transparent 52%),
-    radial-gradient(ellipse 100% 60% at 50% 100%, rgba(0, 0, 0, 0.14) 0%, transparent 55%),
+    radial-gradient(ellipse 100% 60% at 50% 100%, rgba(0, 0, 0, 0.12) 0%, transparent 55%),
     linear-gradient(
       172deg,
       var(--chassis-bg) 0%,
@@ -97,16 +103,17 @@ body,
     );
   color: var(--chassis-ink);
   overflow: hidden;
-  padding-top: max(clamp(7px, 1.2dvh, 14px), env(safe-area-inset-top));
-  padding-bottom: max(clamp(5px, 0.9dvh, 11px), env(safe-area-inset-bottom));
-  padding-left: max(clamp(12px, 2.6vw, 28px), env(safe-area-inset-left));
-  padding-right: max(clamp(12px, 2.6vw, 28px), env(safe-area-inset-right));
+  /* Always add explicit clearance beyond iOS/iPadOS safe areas so header buttons never touch status bar blur and grille clears Home Indicator */
+  padding-top: calc(env(safe-area-inset-top, 0px) + clamp(10px, 1.4vh, 16px));
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(6px, 0.9vh, 12px));
+  padding-left: calc(env(safe-area-inset-left, 0px) + var(--hw-pad-x));
+  padding-right: calc(env(safe-area-inset-right, 0px) + var(--hw-pad-x));
   /* Tactile outer housing edge shading — makes the viewport feel like a held physical shell */
   box-shadow:
     inset 0 2px 1px var(--chassis-edge-hi),
     inset 0 -3px 8px var(--chassis-edge-lo),
-    inset 3px 0 8px rgba(0, 0, 0, 0.12),
-    inset -3px 0 8px rgba(0, 0, 0, 0.12),
+    inset 3px 0 8px rgba(0, 0, 0, 0.1),
+    inset -3px 0 8px rgba(0, 0, 0, 0.1),
     inset 1px 0 0 var(--chassis-edge-hi),
     inset -1px 0 0 var(--chassis-edge-lo);
   transition: background 240ms ease, color 200ms ease;
@@ -134,8 +141,8 @@ body,
   z-index: 4;
   background: radial-gradient(
     ellipse 96% 96% at 50% 50%,
-    transparent 70%,
-    rgba(0, 0, 0, 0.16) 100%
+    transparent 74%,
+    rgba(0, 0, 0, 0.11) 100%
   );
 }
 
@@ -173,10 +180,10 @@ body,
   transition: opacity 220ms ease;
 }
 
-/* Full-bleed Machined Parting Seam Lines (breaks through side padding like a real 3-piece shell!) */
+/* Full-bleed Machined Parting Seam Lines (breaks cleanly through side + safe-area padding) */
 .hw-seam-full {
-  width: calc(100% + clamp(24px, 5.2vw, 56px));
-  margin-left: calc(-1 * clamp(12px, 2.6vw, 28px));
+  width: calc(100% + env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px) + var(--hw-pad-x) * 2);
+  margin-left: calc(-1 * (env(safe-area-inset-left, 0px) + var(--hw-pad-x)));
   height: 2px;
   background: linear-gradient(
     180deg,
@@ -220,7 +227,7 @@ body,
   font-weight: 700;
   letter-spacing: 0.13em;
   min-width: clamp(56px, 14.5vw, 72px);
-  height: clamp(27px, 3.6dvh, 34px);
+  height: clamp(27px, 3.6vh, 34px);
   padding: 0 clamp(9px, 2vw, 13px);
   border-radius: 5.5px;
   border: 1px solid rgba(0, 0, 0, 0.55);
@@ -389,7 +396,7 @@ body,
   flex: 1 1 auto;
   min-height: 0;
   border-radius: 16px;
-  padding: clamp(7px, 1.3dvh, 13px);
+  padding: clamp(7px, 1.3vh, 13px);
   background: linear-gradient(
     160deg,
     var(--well-bg) 0%,
@@ -1065,7 +1072,7 @@ body,
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: clamp(14px, 2.25dvh, 22px);
+  font-size: clamp(14px, 2.25vh, 22px);
   font-weight: 700;
   color: var(--odo-digit);
   line-height: 1;
@@ -1079,7 +1086,7 @@ body,
   justify-content: center;
   background: linear-gradient(180deg, #271a11 0%, #3d2412 50%, #1d120a 100%);
   font-family: var(--font-mono);
-  font-size: clamp(12px, 1.9dvh, 18px);
+  font-size: clamp(12px, 1.9vh, 18px);
   font-weight: 700;
   color: #ffb156;
 }
@@ -1191,8 +1198,8 @@ body,
 .kbd-sculpted-field {
   display: flex;
   flex-direction: column;
-  gap: clamp(5px, 0.85dvh, 8px);
-  padding: clamp(2px, 0.4dvh, 5px) 0;
+  gap: clamp(5px, 0.85vh, 8px);
+  padding: clamp(2px, 0.4vh, 5px) 0;
 }
 
 .kbd-pill {
@@ -1261,20 +1268,20 @@ body,
   grid-template-columns: 1.05fr 1.15fr;
   gap: clamp(10px, 2.2vw, 18px);
   align-items: stretch;
-  min-height: calc(var(--hw-key-h, 27px) * 4 + clamp(5px, 0.85dvh, 8px) * 3 + 4px);
-  padding: clamp(2px, 0.4dvh, 5px) 0;
+  min-height: calc(var(--hw-key-h, 27px) * 4 + clamp(5px, 0.85vh, 8px) * 3 + 4px);
+  padding: clamp(2px, 0.4vh, 5px) 0;
 }
 
 .menu-dir-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  gap: clamp(4px, 0.7dvh, 7px);
+  gap: clamp(4px, 0.7vh, 7px);
 }
 
 .menu-big-btn {
   height: 100% !important;
-  min-height: clamp(32px, 4.2dvh, 46px);
+  min-height: clamp(32px, 4.2vh, 46px);
   border-radius: 12px !important;
   font-size: clamp(13px, 1.8vmin, 18px) !important;
 }
@@ -1282,14 +1289,14 @@ body,
 .menu-ok-hero {
   flex: 1.35;
   height: auto !important;
-  min-height: clamp(48px, 6.4dvh, 68px);
+  min-height: clamp(48px, 6.4vh, 68px);
   border-radius: 14px !important;
   font-size: clamp(11px, 1.45vmin, 15px) !important;
   letter-spacing: 0.1em !important;
 }
 
 .menu-sec-btn {
-  height: clamp(38px, 4.9dvh, 52px) !important;
+  height: clamp(38px, 4.9vh, 52px) !important;
   border-radius: 12px !important;
   font-family: var(--font-mono) !important;
   font-size: clamp(9.5px, 1.2vmin, 12.5px) !important;

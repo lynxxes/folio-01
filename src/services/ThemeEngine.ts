@@ -902,4 +902,11 @@ export function applyThemesToDocument(
   if (metaTheme) {
     metaTheme.setAttribute('content', chassis.metaThemeColor);
   }
+
+  const isLightChassis = chassis.id === 'stone-cream' || chassis.id === 'braun-ivory';
+  root.style.backgroundColor = chassis.metaThemeColor;
+  root.style.colorScheme = isLightChassis ? 'light' : 'dark';
+  if (document.body) {
+    document.body.style.backgroundColor = chassis.metaThemeColor;
+  }
 }
