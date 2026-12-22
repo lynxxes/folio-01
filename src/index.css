@@ -200,56 +200,154 @@ body,
   text-shadow: 0 1px 0 var(--chassis-seam-hi);
 }
 
-/* Iconic recessed LIB | SYS hardware rocker pocket */
-.top-mode-well {
+/* Separate recessed beveled chassis sockets for physical push-in LIB (brown) & SYS (gray) switches */
+.hw-push-socket {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2.5px;
-  border-radius: 7px;
-  background: var(--well-bg);
+  justify-content: center;
+  padding: 3px 3px 5.5px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.32) 0%, var(--well-bg) 100%);
   box-shadow:
-    inset 0 2px 5px var(--well-shadow),
+    inset 0 2.5px 5px rgba(0, 0, 0, 0.56),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.28),
     0 1px 0 var(--chassis-edge-hi);
 }
 
-.top-mode-btn {
+.hw-push-btn {
+  position: relative;
   font-family: var(--font-mono);
-  font-size: clamp(9.5px, 1.2vmin, 11.5px);
+  font-size: clamp(10px, 1.25vmin, 12px);
   font-weight: 700;
-  letter-spacing: 0.1em;
-  padding: clamp(4px, 0.6dvh, 6px) clamp(8px, 1.6vw, 13px);
-  border-radius: 5px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--chassis-ink);
+  letter-spacing: 0.13em;
+  min-width: clamp(56px, 14.5vw, 72px);
+  height: clamp(27px, 3.6dvh, 34px);
+  padding: 0 clamp(9px, 2vw, 13px);
+  border-radius: 5.5px;
+  border: 1px solid rgba(0, 0, 0, 0.55);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  transition: all 90ms ease;
+  justify-content: center;
+  gap: 6px;
+  transform: translateY(-1px);
+  transition:
+    transform 65ms cubic-bezier(0.22, 0.85, 0.35, 1),
+    box-shadow 65ms cubic-bezier(0.22, 0.85, 0.35, 1),
+    filter 85ms ease;
+  touch-action: manipulation;
 }
 
-.top-mode-btn.is-dark,
-.top-mode-btn.is-active {
-  background: linear-gradient(180deg, var(--key-bg-top) 0%, var(--key-bg) 100%);
-  color: var(--key-ink);
-  border-color: var(--key-border);
+/* Subtle concave finger dish highlight across top of keycap */
+.hw-push-btn::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 2px 3px 3px;
+  border-radius: 3.5px;
+  background: radial-gradient(
+    ellipse 85% 75% at 50% 42%,
+    rgba(0, 0, 0, 0.08) 0%,
+    rgba(255, 255, 255, 0.04) 75%,
+    transparent 100%
+  );
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* LIBRARY — Tactile Saddle / Espresso Matte Brown Push Switch */
+.hw-push-brown {
+  color: #f6ecdc;
+  text-shadow: 0 -1px 0 rgba(36, 18, 6, 0.65);
+  background: linear-gradient(180deg, #8b5b36 0%, #6f4525 56%, #59351a 100%);
+  border-color: #3a200d;
   box-shadow:
-    0 2px 3px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 4px 0 #3a200d,
+    0 5.5px 7px rgba(0, 0, 0, 0.48),
+    inset 0 1.5px 0 rgba(255, 224, 190, 0.34),
+    inset 0 -1.5px 2px rgba(24, 10, 2, 0.42);
 }
 
-.top-mode-btn.is-active {
-  color: #ffbe66;
+.hw-push-brown.is-active {
+  transform: translateY(1.5px);
+  color: #ffdca8;
+  background: linear-gradient(180deg, #6b4122 0%, #573318 65%, #492912 100%);
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.45),
-    inset 0 1.5px 3px rgba(0, 0, 0, 0.42);
-  transform: translateY(0.5px);
+    0 1.5px 0 #2e1808,
+    0 2px 3px rgba(0, 0, 0, 0.5),
+    inset 0 2px 4px rgba(18, 8, 2, 0.52),
+    inset 0 -1px 0 rgba(255, 214, 170, 0.14);
 }
 
-.top-mode-btn:active {
-  transform: translateY(1px);
+.hw-push-brown:active,
+.hw-push-brown.is-pressing {
+  transform: translateY(3px);
+  filter: brightness(0.92);
+  box-shadow:
+    0 0.5px 0 #241205,
+    0 1px 1.5px rgba(0, 0, 0, 0.55),
+    inset 0 2.5px 6px rgba(14, 6, 1, 0.68);
+}
+
+/* SYSTEM — Tactile Industrial Slate Matte Gray Push Switch */
+.hw-push-gray {
+  color: #f1f3f5;
+  text-shadow: 0 -1px 0 rgba(18, 20, 24, 0.68);
+  background: linear-gradient(180deg, #848990 0%, #686d74 56%, #545960 100%);
+  border-color: #30343a;
+  box-shadow:
+    0 4px 0 #30343a,
+    0 5.5px 7px rgba(0, 0, 0, 0.48),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1.5px 2px rgba(18, 20, 24, 0.42);
+}
+
+.hw-push-gray.is-active {
+  transform: translateY(1.5px);
+  color: #ffe2b3;
+  background: linear-gradient(180deg, #62676e 0%, #50555c 65%, #44484e 100%);
+  box-shadow:
+    0 1.5px 0 #26292e,
+    0 2px 3px rgba(0, 0, 0, 0.5),
+    inset 0 2px 4px rgba(12, 14, 18, 0.52),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.hw-push-gray:active,
+.hw-push-gray.is-pressing {
+  transform: translateY(3px);
+  filter: brightness(0.92);
+  box-shadow:
+    0 0.5px 0 #1e2126,
+    0 1px 1.5px rgba(0, 0, 0, 0.55),
+    inset 0 2.5px 6px rgba(10, 12, 15, 0.68);
+}
+
+/* Recessed micro-LED status jewel built directly into each physical push cap */
+.hw-push-led {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.25) 0%, rgba(20, 16, 12, 0.78) 70%);
+  box-shadow:
+    inset 0 1px 1.5px rgba(0, 0, 0, 0.75),
+    0 0.5px 0 rgba(255, 255, 255, 0.24);
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.hw-push-btn.is-active .hw-push-led {
+  background: radial-gradient(circle at 35% 35%, #fff6d1 0%, #ffa834 55%, #b8520c 100%);
+  box-shadow:
+    0 0 6px rgba(255, 168, 52, 0.95),
+    0 0 2px rgba(255, 232, 168, 0.9),
+    inset 0 0.5px 1px rgba(255, 255, 255, 0.75);
+}
+
+.hw-push-label {
+  position: relative;
+  z-index: 1;
+  line-height: 1;
 }
 
 .pwr-jewel {
@@ -480,6 +578,219 @@ body,
   }
   58% {
     opacity: 0.18;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   OLD-MONITOR CRT POWER-ON FLASH & POWER-OFF COLLAPSE SEQUENCES
+   ========================================================================== */
+.eink-panel.is-monitor-booting {
+  animation: crt-panel-warmup 840ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes crt-panel-warmup {
+  0%,
+  24% {
+    filter: brightness(0.18) contrast(1.45);
+  }
+  42% {
+    filter: brightness(1.52) contrast(1.22);
+  }
+  58% {
+    filter: brightness(1.12) contrast(1.08);
+  }
+  66% {
+    filter: brightness(1.26) contrast(1.12);
+  }
+  100% {
+    filter: brightness(1) contrast(1);
+  }
+}
+
+.crt-boot-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: inherit;
+  --crt-flash-core: #fffef6;
+  --crt-flash-mid: #f0ead6;
+  --crt-flash-glow: rgba(255, 246, 214, 0.9);
+}
+
+[data-screen='amber-phosphor'] .crt-boot-overlay {
+  --crt-flash-core: #fff4d2;
+  --crt-flash-mid: #ffb347;
+  --crt-flash-glow: rgba(255, 179, 71, 0.92);
+}
+
+[data-screen='green-phosphor'] .crt-boot-overlay {
+  --crt-flash-core: #e4ffea;
+  --crt-flash-mid: #7cff92;
+  --crt-flash-glow: rgba(124, 255, 146, 0.92);
+}
+
+[data-screen='dmg-olive'] .crt-boot-overlay {
+  --crt-flash-core: #e4f299;
+  --crt-flash-mid: #9bbc0f;
+  --crt-flash-glow: rgba(155, 188, 15, 0.85);
+}
+
+.crt-boot-dark {
+  position: absolute;
+  inset: 0;
+  background: #080908;
+  animation: crt-dark-recede 820ms cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+}
+
+@keyframes crt-dark-recede {
+  0% {
+    opacity: 0.98;
+  }
+  20% {
+    opacity: 0.96;
+  }
+  38% {
+    opacity: 0.25;
+  }
+  56% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.crt-boot-beam {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 92% 86% at 50% 50%,
+    var(--crt-flash-core) 0%,
+    var(--crt-flash-mid) 52%,
+    var(--crt-flash-glow) 100%
+  );
+  box-shadow:
+    0 0 28px 10px var(--crt-flash-glow),
+    0 0 68px 22px var(--crt-flash-glow);
+  transform-origin: 50% 50%;
+  animation: crt-beam-ignite 820ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes crt-beam-ignite {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.015) scaleY(0.006);
+  }
+  10% {
+    opacity: 1;
+    transform: scaleX(0.06) scaleY(0.01);
+  }
+  23% {
+    opacity: 1;
+    transform: scaleX(1.03) scaleY(0.016);
+  }
+  40% {
+    opacity: 0.96;
+    transform: scaleX(1.02) scaleY(1.03);
+  }
+  56% {
+    opacity: 0.18;
+    transform: scaleX(1) scaleY(1);
+  }
+  65% {
+    opacity: 0.36;
+    transform: scaleX(1) scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1) scaleY(1);
+  }
+}
+
+.crt-boot-scanbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 22%;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--crt-flash-glow) 50%,
+    transparent 100%
+  );
+  opacity: 0;
+  animation: crt-scanbar-sweep 760ms ease-out forwards;
+}
+
+@keyframes crt-scanbar-sweep {
+  0%,
+  26% {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  38% {
+    opacity: 0.42;
+  }
+  88% {
+    opacity: 0.12;
+    transform: translateY(480%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(540%);
+  }
+}
+
+/* Old-monitor CRT power-off collapse to horizontal beam & center phosphor dot */
+.crt-poweroff-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: inherit;
+  background: rgba(6, 7, 6, 0.92);
+  animation: crt-off-fade 370ms ease-out forwards;
+}
+
+.crt-poweroff-beam {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 80% at 50% 50%, #ffffff 0%, #f0ead4 55%, transparent 100%);
+  box-shadow: 0 0 26px 8px rgba(255, 248, 224, 0.85);
+  transform-origin: 50% 50%;
+  animation: crt-off-collapse 370ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes crt-off-collapse {
+  0% {
+    opacity: 0.88;
+    transform: scaleX(1) scaleY(1);
+  }
+  42% {
+    opacity: 1;
+    transform: scaleX(1) scaleY(0.014);
+  }
+  78% {
+    opacity: 0.95;
+    transform: scaleX(0.025) scaleY(0.012);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(0.005) scaleY(0.005);
+  }
+}
+
+@keyframes crt-off-fade {
+  0%,
+  72% {
+    opacity: 1;
   }
   100% {
     opacity: 0;

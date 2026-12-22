@@ -27,6 +27,8 @@ interface EInkScreenProps {
   themeSubTab: ThemeSubTab;
   isSleeping: boolean;
   flashNonce: number;
+  bootNonce: number;
+  powerOffNonce: number;
   settings: FolioSettings;
   isDualSpread: boolean;
 
@@ -188,6 +190,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   themeSubTab,
   isSleeping,
   flashNonce,
+  bootNonce,
+  powerOffNonce,
   settings,
   isDualSpread,
   libCursor,
@@ -220,6 +224,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 }) => {
   const readingBoxRef = useRef<HTMLDivElement>(null);
   const [isFlashing, setIsFlashing] = useState(false);
+  const [isMonitorBooting, setIsMonitorBooting] = useState(false);
+  const [isPoweringOff, setIsPoweringOff] = useState(false);
 
   // Trigger authentic e-ink refresh ghost/flash animation on flashNonce bump
   useEffect(() => {
@@ -228,6 +234,24 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
     const t = window.setTimeout(() => setIsFlashing(false), 195);
     return () => clearTimeout(t);
   }, [flashNonce, settings.einkFlash]);
+
+  // Trigger authentic old-monitor CRT flash-on sequence on initial boot, PWR wake, or audio audition
+  useEffect(() => {
+    if (bootNonce === 0) return;
+    setIsPoweringOff(false);
+    setIsMonitorBooting(true);
+    const t = window.setTimeout(() => setIsMonitorBooting(false), 860);
+    return () => clearTimeout(t);
+  }, [bootNonce]);
+
+  // Trigger brief old-monitor CRT collapse-to-dot when powering off into standby
+  useEffect(() => {
+    if (powerOffNonce === 0) return;
+    setIsMonitorBooting(false);
+    setIsPoweringOff(true);
+    const t = window.setTimeout(() => setIsPoweringOff(false), 390);
+    return () => clearTimeout(t);
+  }, [powerOffNonce]);
 
   // Dynamically measure exact inner pixel dimensions of reading surface for zero-scroll pagination
   useEffect(() => {
@@ -263,7 +287,11 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   const totalDeviceBytes = deviceBooks.reduce((acc, b) => acc + (b.byteSize || 0), 0);
 
   return (
-    <div id="folio-eink-panel" className="eink-panel" aria-live="polite">
+    <div
+      id="folio-eink-panel"
+      className={`eink-panel ${isMonitorBooting ? 'is-monitor-booting' : ''}`}
+      aria-live="polite"
+    >
       {/* Authentic retro dot-matrix LCD cell grid, polarizer vignette, CRT/DMG FX, and flash */}
       <div className="eink-paper-texture" aria-hidden="true" />
       <div className="eink-stock-fx" aria-hidden="true" />
@@ -272,6 +300,32 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
         className={`eink-refresh-overlay ${isFlashing ? 'is-flashing' : ''}`}
         aria-hidden="true"
       />
+
+      {/* Old-monitor CRT flash-on boot sequence */}
+      {isMonitorBooting && (
+        <div
+          key={`boot-${bootNonce}`}
+          id="folio-crt-boot-overlay"
+          className="crt-boot-overlay"
+          aria-hidden="true"
+        >
+          <div className="crt-boot-dark" />
+          <div className="crt-boot-beam" />
+          <div className="crt-boot-scanbar" />
+        </div>
+      )}
+
+      {/* Old-monitor CRT power-off collapse */}
+      {isPoweringOff && (
+        <div
+          key={`off-${powerOffNonce}`}
+          id="folio-crt-poweroff-overlay"
+          className="crt-poweroff-overlay"
+          aria-hidden="true"
+        >
+          <div className="crt-poweroff-beam" />
+        </div>
+      )}
 
       {/* ==================================================================
           STANDBY / SLEEP SCREEN
@@ -1070,8 +1124,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     />
                     <RetroRow
                       selected={sysCursor === 1}
-                      label="SCREEN HUM"
-                      sublabel="60/120Hz rail tone (richer on CRT & DMG)"
+                      label="MONITOR HUM"
+                      sublabel="Low-level CRT transformer hum (60/120/180Hz)"
                       rightText={`◀ ${settings.screenHumLevel.toUpperCase()} ▶`}
                     />
                     <RetroRow
@@ -1106,8 +1160,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     />
                     <RetroRow
                       selected={sysCursor === 6}
-                      label="AUDITION PWR-ON BOOT SEQUENCE"
-                      sublabel="Relay snap + 120→420Hz sweep + Rhodes chime"
+                      label="AUDITION MONITOR STARTUP"
+                      sublabel="CRT flash-on + degauss thrum + hum + chime"
                       rightText="OK PLAY"
                     />
                   </>

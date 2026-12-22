@@ -65,6 +65,8 @@ export const App: React.FC = () => {
   const [themeSubTab, setThemeSubTab] = useState<ThemeSubTab>('presets');
   const [isSleeping, setIsSleeping] = useState(false);
   const [flashNonce, setFlashNonce] = useState(0);
+  const [bootNonce, setBootNonce] = useState(1);
+  const [powerOffNonce, setPowerOffNonce] = useState(0);
 
   // Hardware menu cursors (100% non-touch LCD control)
   const [libCursor, setLibCursor] = useState(2); // starts on first book in Gutenberg catalog
@@ -138,12 +140,27 @@ export const App: React.FC = () => {
     audioEngine.playEInkRefresh();
   }, []);
 
-  // Unlock Web Audio cleanly on first user gesture and play hardware startup sequence
+  const triggerMonitorBoot = useCallback(() => {
+    setBootNonce((n) => n + 1);
+  }, []);
+
+  const triggerMonitorPowerOff = useCallback(() => {
+    setPowerOffNonce((n) => n + 1);
+  }, []);
+
+  // Attempt immediate startup audio on mount (works in installed PWAs), and unlock cleanly
+  // with full old-monitor flash + degauss + low-level hum on first user gesture if suspended
   useEffect(() => {
-    const handleFirstGesture = () => {
+    audioEngine.tryAutoStart();
+
+    const handleFirstGesture = (ev: Event) => {
       if (!audioEngine.isUnlocked()) {
-        audioEngine.unlock(true);
-        triggerEInkFlash();
+        const target = ev.target as HTMLElement | null;
+        const isPowerButton = Boolean(target?.closest?.('#hw-btn-pwr'));
+        audioEngine.unlock(!isPowerButton);
+        if (!isPowerButton) {
+          triggerMonitorBoot();
+        }
       }
       window.removeEventListener('pointerdown', handleFirstGesture, true);
       window.removeEventListener('keydown', handleFirstGesture, true);
@@ -154,7 +171,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', handleFirstGesture, true);
       window.removeEventListener('keydown', handleFirstGesture, true);
     };
-  }, [triggerEInkFlash]);
+  }, [triggerMonitorBoot]);
 
   // Apply Chassis & Screen themes + sync AudioEngine config
   useEffect(() => {
@@ -508,7 +525,7 @@ export const App: React.FC = () => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
-      triggerEInkFlash();
+      triggerMonitorBoot();
       return;
     }
 
@@ -572,7 +589,7 @@ export const App: React.FC = () => {
     }
   }, [
     isSleeping,
-    triggerEInkFlash,
+    triggerMonitorBoot,
     screenMode,
     libTab,
     selectedCatalogBook,
@@ -721,7 +738,7 @@ export const App: React.FC = () => {
         } else if (sysCursor === 6) {
           audioEngine.unlock(false);
           audioEngine.playStartup();
-          triggerEInkFlash();
+          triggerMonitorBoot();
         }
       } else if (sysTab === 'hardware') {
         if (sysCursor === 0) {
@@ -741,6 +758,7 @@ export const App: React.FC = () => {
       settings,
       handleUpdateSettings,
       triggerEInkFlash,
+      triggerMonitorBoot,
       handleRequestMotionPermission,
     ]
   );
@@ -750,7 +768,7 @@ export const App: React.FC = () => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
-      triggerEInkFlash();
+      triggerMonitorBoot();
       return;
     }
 
@@ -827,6 +845,7 @@ export const App: React.FC = () => {
   }, [
     isSleeping,
     triggerEInkFlash,
+    triggerMonitorBoot,
     tutorialStep,
     advanceTutorial,
     screenMode,
@@ -864,7 +883,7 @@ export const App: React.FC = () => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
-      triggerEInkFlash();
+      triggerMonitorBoot();
       return;
     }
 
@@ -884,6 +903,7 @@ export const App: React.FC = () => {
     }
 
     if (screenMode === 'lib') {
+      setForceTyping(false);
       if (selectedCatalogBook) {
         setSelectedCatalogBook(null);
         triggerEInkFlash();
@@ -895,12 +915,14 @@ export const App: React.FC = () => {
     }
 
     if (screenMode === 'sys') {
+      setForceTyping(false);
       setScreenMode('read');
       triggerEInkFlash();
     }
   }, [
     isSleeping,
     triggerEInkFlash,
+    triggerMonitorBoot,
     tutorialStep,
     dismissTutorial,
     screenMode,
@@ -917,7 +939,7 @@ export const App: React.FC = () => {
       if (isSleeping) {
         setIsSleeping(false);
         audioEngine.playStartup();
-        triggerEInkFlash();
+        triggerMonitorBoot();
         return;
       }
 
@@ -1026,6 +1048,7 @@ export const App: React.FC = () => {
       catalogPage,
       getSysMaxIndex,
       adjustSysRow,
+      triggerMonitorBoot,
     ]
   );
 
@@ -1034,7 +1057,7 @@ export const App: React.FC = () => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
-      triggerEInkFlash();
+      triggerMonitorBoot();
       return;
     }
     if (tutorialStep !== null) {
@@ -1057,6 +1080,7 @@ export const App: React.FC = () => {
   }, [
     isSleeping,
     triggerEInkFlash,
+    triggerMonitorBoot,
     tutorialStep,
     retreatTutorial,
     screenMode,
@@ -1070,7 +1094,7 @@ export const App: React.FC = () => {
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
-      triggerEInkFlash();
+      triggerMonitorBoot();
       return;
     }
     if (tutorialStep !== null) {
@@ -1093,6 +1117,7 @@ export const App: React.FC = () => {
   }, [
     isSleeping,
     triggerEInkFlash,
+    triggerMonitorBoot,
     tutorialStep,
     advanceTutorial,
     screenMode,
@@ -1136,44 +1161,51 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Top Bar LIB / SYS / PWR toggles
+  // Top Bar LIB (brown) / SYS (gray) / PWR hardware push-button toggles
   const handleToggleLib = useCallback(() => {
+    const wokeFromSleep = isSleeping;
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
+      triggerMonitorBoot();
     }
     if (tutorialStep !== null) {
       storageService.setTutorialSeen();
       setTutorialStep(null);
     }
+    setForceTyping(false);
     setGoToPageOpen(false);
     setScreenMode((m) => {
-      const next = m === 'lib' ? 'read' : 'lib';
+      const next = wokeFromSleep ? 'lib' : m === 'lib' ? 'read' : 'lib';
       if (next === 'lib') {
+        setSelectedCatalogBook(null);
         setLibCursor(libTab === 'catalog' ? 2 : 0);
       }
       return next;
     });
-    triggerEInkFlash();
-  }, [isSleeping, tutorialStep, libTab, triggerEInkFlash]);
+    if (!wokeFromSleep) triggerEInkFlash();
+  }, [isSleeping, tutorialStep, libTab, triggerEInkFlash, triggerMonitorBoot]);
 
   const handleToggleSys = useCallback(() => {
+    const wokeFromSleep = isSleeping;
     if (isSleeping) {
       setIsSleeping(false);
       audioEngine.playStartup();
+      triggerMonitorBoot();
     }
     if (tutorialStep !== null) {
       storageService.setTutorialSeen();
       setTutorialStep(null);
     }
+    setForceTyping(false);
     setGoToPageOpen(false);
     setScreenMode((m) => {
-      const next = m === 'sys' ? 'read' : 'sys';
+      const next = wokeFromSleep ? 'sys' : m === 'sys' ? 'read' : 'sys';
       if (next === 'sys') setSysCursor(0);
       return next;
     });
-    triggerEInkFlash();
-  }, [isSleeping, tutorialStep, triggerEInkFlash]);
+    if (!wokeFromSleep) triggerEInkFlash();
+  }, [isSleeping, tutorialStep, triggerEInkFlash, triggerMonitorBoot]);
 
   const handleTogglePower = useCallback(() => {
     audioEngine.unlock(false);
@@ -1181,13 +1213,14 @@ export const App: React.FC = () => {
       const next = !prev;
       if (next) {
         audioEngine.playPowerOff();
+        triggerMonitorPowerOff();
       } else {
         audioEngine.playStartup();
-        triggerEInkFlash();
+        triggerMonitorBoot();
       }
       return next;
     });
-  }, [triggerEInkFlash]);
+  }, [triggerMonitorBoot, triggerMonitorPowerOff]);
 
   // Unified Chicklet + Physical Keyboard Handler
   const handleHardwareKey = useCallback(
@@ -1195,7 +1228,7 @@ export const App: React.FC = () => {
       if (isSleeping) {
         setIsSleeping(false);
         audioEngine.playStartup();
-        triggerEInkFlash();
+        triggerMonitorBoot();
         return;
       }
 
@@ -1275,6 +1308,7 @@ export const App: React.FC = () => {
     [
       isSleeping,
       triggerEInkFlash,
+      triggerMonitorBoot,
       handleDpad,
       handleButtonA,
       goToPageOpen,
@@ -1489,6 +1523,8 @@ export const App: React.FC = () => {
           themeSubTab={themeSubTab}
           isSleeping={isSleeping}
           flashNonce={flashNonce}
+          bootNonce={bootNonce}
+          powerOffNonce={powerOffNonce}
           settings={settings}
           isDualSpread={isDualSpread}
           libCursor={libCursor}

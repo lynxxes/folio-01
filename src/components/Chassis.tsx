@@ -142,6 +142,7 @@ export const Chassis: React.FC<ChassisProps> = ({
   const [viewportWidth, setViewportWidth] = React.useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 400
   );
+  const [pressingBtn, setPressingBtn] = React.useState<'lib' | 'sys' | null>(null);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -232,35 +233,64 @@ export const Chassis: React.FC<ChassisProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="top-mode-well" role="group" aria-label="Library and System Toggles">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Separate Physical Push-In Button: LIBRARY (Warm Matte Brown) */}
+            <div className="hw-push-socket">
               <button
                 id="hw-btn-lib"
                 type="button"
+                onPointerDown={() => {
+                  setPressingBtn('lib');
+                  audioEngine.unlock(false);
+                  audioEngine.playPushButtonDown('lib');
+                }}
+                onPointerUp={() => setPressingBtn((b) => (b === 'lib' ? null : b))}
+                onPointerCancel={() => setPressingBtn((b) => (b === 'lib' ? null : b))}
+                onPointerLeave={() => setPressingBtn((b) => (b === 'lib' ? null : b))}
                 onClick={() => {
                   audioEngine.unlock(false);
-                  audioEngine.playModeClick();
+                  const willEngage = isSleeping || screenMode !== 'lib';
+                  audioEngine.playPushButtonLatch('lib', willEngage);
                   onToggleLib();
                 }}
-                className={`top-mode-btn ${screenMode === 'lib' && !isSleeping ? 'is-active' : ''}`}
-                aria-pressed={screenMode === 'lib'}
+                className={`hw-push-btn hw-push-brown ${
+                  screenMode === 'lib' && !isSleeping ? 'is-active' : ''
+                } ${pressingBtn === 'lib' ? 'is-pressing' : ''}`}
+                aria-pressed={screenMode === 'lib' && !isSleeping}
+                title="Library & Project Gutenberg Archive"
               >
-                LIB
+                <span className="hw-push-led" aria-hidden="true" />
+                <span className="hw-push-label">LIB</span>
               </button>
+            </div>
 
+            {/* Separate Physical Push-In Button: SYSTEM (Industrial Matte Gray) */}
+            <div className="hw-push-socket">
               <button
                 id="hw-btn-sys"
                 type="button"
+                onPointerDown={() => {
+                  setPressingBtn('sys');
+                  audioEngine.unlock(false);
+                  audioEngine.playPushButtonDown('sys');
+                }}
+                onPointerUp={() => setPressingBtn((b) => (b === 'sys' ? null : b))}
+                onPointerCancel={() => setPressingBtn((b) => (b === 'sys' ? null : b))}
+                onPointerLeave={() => setPressingBtn((b) => (b === 'sys' ? null : b))}
                 onClick={() => {
                   audioEngine.unlock(false);
-                  audioEngine.playModeClick();
+                  const willEngage = isSleeping || screenMode !== 'sys';
+                  audioEngine.playPushButtonLatch('sys', willEngage);
                   onToggleSys();
                 }}
-                className={`top-mode-btn is-dark ${screenMode === 'sys' && !isSleeping ? 'is-active' : ''}`}
-                aria-pressed={screenMode === 'sys'}
+                className={`hw-push-btn hw-push-gray ${
+                  screenMode === 'sys' && !isSleeping ? 'is-active' : ''
+                } ${pressingBtn === 'sys' ? 'is-pressing' : ''}`}
+                aria-pressed={screenMode === 'sys' && !isSleeping}
+                title="System Settings & Themes"
               >
-                <span>☀</span>
-                <span>SYS</span>
+                <span className="hw-push-led" aria-hidden="true" />
+                <span className="hw-push-label">SYS</span>
               </button>
             </div>
 

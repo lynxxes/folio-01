@@ -13,9 +13,9 @@ interface AudioConfig {
 
 const HUM_GAIN_BY_LEVEL: Record<AudioLevel, number> = {
   off: 0,
-  low: 0.016,
-  med: 0.032,
-  high: 0.055,
+  low: 0.048,
+  med: 0.088,
+  high: 0.145,
 };
 
 const MUSIC_GAIN_BY_LEVEL: Record<Exclude<AudioLevel, 'off'>, number> = {
@@ -54,6 +54,7 @@ class FolioAudioEngine {
   private humMasterGain: GainNode | null = null;
   private humOsc60: OscillatorNode | null = null;
   private humOsc120: OscillatorNode | null = null;
+  private humOsc180: OscillatorNode | null = null;
   private humOscCrt: OscillatorNode | null = null;
   private humCrtGain: GainNode | null = null;
   private humAirGain: GainNode | null = null;
@@ -190,6 +191,41 @@ class FolioAudioEngine {
     return this.unlocked;
   }
 
+  /**
+   * Attempts to start AudioContext immediately on app load without a gesture
+   * (succeeds in installed PWAs or engaged desktop contexts); falls back gracefully
+   * to first-gesture unlock if suspended by browser autoplay policy.
+   */
+  public tryAutoStart(): boolean {
+    if (typeof window === 'undefined' || this.unlocked) return this.unlocked;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return false;
+    try {
+      if (!this.ctx) {
+        this.ctx = new AudioCtx();
+        this.buildNoiseBuffers(this.ctx);
+      }
+      if (this.ctx.state === 'running') {
+        this.unlocked = true;
+        this.ensureHumGraph();
+        this.updateAmbientGains();
+        if (this.config.musicEnabled) {
+          this.startMusicLoop();
+        }
+        if (!this.hasPlayedBoot) {
+          this.hasPlayedBoot = true;
+          this.playStartup();
+        }
+        return true;
+      }
+    } catch {
+      // Blocked until user gesture
+    }
+    return false;
+  }
+
   private buildNoiseBuffers(ctx: AudioContext): void {
     // 2-second white noise buffer
     const length = ctx.sampleRate * 2;
@@ -242,7 +278,7 @@ class FolioAudioEngine {
   }
 
   // =========================================================================
-  // 1. DEVICE STARTUP SEQUENCE (PWR ON)
+  // 1. DEVICE STARTUP SEQUENCE (OLD MONITOR FLASH-ON + DEGAUSS + HUM SWELL)
   // =========================================================================
   public playStartup(): void {
     if (!this.config.soundEnabled) return;
@@ -250,7 +286,18 @@ class FolioAudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // A) Electromechanical relay click (filtered noise snap + high-Q metallic transient)
+    // A) Heavy mechanical power switch clunk + relay snap
+    const switchThump = ctx.createOscillator();
+    const switchGain = ctx.createGain();
+    switchThump.type = 'sine';
+    switchThump.frequency.setValueAtTime(145, now);
+    switchThump.frequency.exponentialRampToValueAtTime(48, now + 0.045);
+    switchGain.gain.setValueAtTime(0.24, now);
+    switchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+    switchThump.connect(switchGain).connect(ctx.destination);
+    switchThump.start(now);
+    switchThump.stop(now + 0.065);
+
     if (this.noiseBuffer) {
       const nSrc = ctx.createBufferSource();
       nSrc.buffer = this.noiseBuffer;
@@ -261,10 +308,10 @@ class FolioAudioEngine {
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.0001, now);
       nGain.gain.linearRampToValueAtTime(0.28, now + 0.002);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
       nSrc.connect(bp).connect(nGain).connect(ctx.destination);
       nSrc.start(now);
-      nSrc.stop(now + 0.03);
+      nSrc.stop(now + 0.032);
     }
 
     const relayPing = ctx.createOscillator();
@@ -272,32 +319,78 @@ class FolioAudioEngine {
     relayPing.type = 'triangle';
     relayPing.frequency.setValueAtTime(1420, now);
     relayPing.frequency.exponentialRampToValueAtTime(380, now + 0.018);
-    relayGain.gain.setValueAtTime(0.18, now);
-    relayGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+    relayGain.gain.setValueAtTime(0.16, now);
+    relayGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
     relayPing.connect(relayGain).connect(ctx.destination);
     relayPing.start(now);
-    relayPing.stop(now + 0.028);
+    relayPing.stop(now + 0.03);
 
-    // B) Capacitor / E-Ink rail charge sweep (120 Hz -> 420 Hz over ~450ms)
+    // B) Vintage CRT degauss coil thrum (warm 120Hz + 60Hz magnetic pulse decaying into hum)
+    const dgFilter = ctx.createBiquadFilter();
+    dgFilter.type = 'lowpass';
+    dgFilter.frequency.setValueAtTime(340, now + 0.035);
+    dgFilter.frequency.exponentialRampToValueAtTime(160, now + 0.52);
+
+    const dgGain = ctx.createGain();
+    dgGain.gain.setValueAtTime(0.0001, now + 0.035);
+    dgGain.gain.linearRampToValueAtTime(0.18, now + 0.075);
+    dgGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.54);
+    dgFilter.connect(dgGain).connect(ctx.destination);
+
+    const dg60 = ctx.createOscillator();
+    dg60.type = 'sine';
+    dg60.frequency.setValueAtTime(60, now + 0.035);
+    dg60.connect(dgFilter);
+    dg60.start(now + 0.035);
+    dg60.stop(now + 0.56);
+
+    const dg120 = ctx.createOscillator();
+    dg120.type = 'sawtooth';
+    dg120.frequency.setValueAtTime(120, now + 0.035);
+    const dg120G = ctx.createGain();
+    dg120G.gain.setValueAtTime(0.45, now + 0.035);
+    dg120.connect(dg120G).connect(dgFilter);
+    dg120.start(now + 0.035);
+    dg120.stop(now + 0.56);
+
+    // C) Electrostatic glass flash crackle (timed to the horizontal CRT beam snap at ~85ms)
+    if (this.noiseBuffer) {
+      const staticSrc = ctx.createBufferSource();
+      staticSrc.buffer = this.noiseBuffer;
+      const staticBp = ctx.createBiquadFilter();
+      staticBp.type = 'bandpass';
+      staticBp.frequency.setValueAtTime(3600, now + 0.075);
+      staticBp.frequency.exponentialRampToValueAtTime(1400, now + 0.34);
+      staticBp.Q.setValueAtTime(1.4, now + 0.075);
+      const staticGain = ctx.createGain();
+      staticGain.gain.setValueAtTime(0.0001, now + 0.075);
+      staticGain.gain.linearRampToValueAtTime(0.085, now + 0.11);
+      staticGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+      staticSrc.connect(staticBp).connect(staticGain).connect(ctx.destination);
+      staticSrc.start(now + 0.075);
+      staticSrc.stop(now + 0.4);
+    }
+
+    // D) Flyback / cathode rail warm-up sweep (115 Hz -> 520 Hz over ~480ms)
     const capOsc = ctx.createOscillator();
     const capFilter = ctx.createBiquadFilter();
     const capGain = ctx.createGain();
     capOsc.type = 'sine';
-    capOsc.frequency.setValueAtTime(120, now + 0.025);
-    capOsc.frequency.exponentialRampToValueAtTime(420, now + 0.46);
+    capOsc.frequency.setValueAtTime(115, now + 0.04);
+    capOsc.frequency.exponentialRampToValueAtTime(520, now + 0.5);
     capFilter.type = 'lowpass';
-    capFilter.frequency.setValueAtTime(600, now + 0.025);
-    capGain.gain.setValueAtTime(0.0001, now + 0.025);
-    capGain.gain.linearRampToValueAtTime(0.055, now + 0.14);
-    capGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+    capFilter.frequency.setValueAtTime(720, now + 0.04);
+    capGain.gain.setValueAtTime(0.0001, now + 0.04);
+    capGain.gain.linearRampToValueAtTime(0.065, now + 0.16);
+    capGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
     capOsc.connect(capFilter).connect(capGain).connect(ctx.destination);
-    capOsc.start(now + 0.025);
-    capOsc.stop(now + 0.5);
+    capOsc.start(now + 0.04);
+    capOsc.stop(now + 0.55);
 
-    // C) Minimal 2-note warm Rhodes/analog boot chime (D4 -> A4)
+    // E) Minimal 2-note warm Rhodes/analog ready chime as image locks in (D4 -> A4)
     const notes = [
-      { freq: 293.66, start: now + 0.28, dur: 0.65, peak: 0.085 },
-      { freq: 440.0, start: now + 0.44, dur: 0.95, peak: 0.09 },
+      { freq: 293.66, start: now + 0.34, dur: 0.65, peak: 0.075 },
+      { freq: 440.0, start: now + 0.49, dur: 0.92, peak: 0.08 },
     ];
     for (const note of notes) {
       const fund = ctx.createOscillator();
@@ -321,7 +414,7 @@ class FolioAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.0001, note.start + note.dur);
 
       tineG.gain.setValueAtTime(0.0001, note.start);
-      tineG.gain.linearRampToValueAtTime(note.peak * 0.28, note.start + 0.008);
+      tineG.gain.linearRampToValueAtTime(note.peak * 0.25, note.start + 0.008);
       tineG.gain.exponentialRampToValueAtTime(0.0001, note.start + 0.18);
 
       fund.connect(lpf);
@@ -334,7 +427,19 @@ class FolioAudioEngine {
       tine.stop(note.start + 0.22);
     }
 
-    this.vibrate([14, 30, 8]);
+    // Swell the continuous low-level monitor hum cleanly out of the power-on bloom
+    this.ensureHumGraph();
+    if (this.humMasterGain) {
+      this.humMasterGain.gain.cancelScheduledValues(now);
+      this.humMasterGain.gain.setValueAtTime(0.00001, now);
+      const levelGain = HUM_GAIN_BY_LEVEL[this.config.screenHumLevel];
+      const themeMult = this.getThemeHumMultiplier(this.config.screenTheme);
+      const target =
+        !this.isTabHidden && !this.config.isSleeping ? levelGain * themeMult.base : 0.00001;
+      this.humMasterGain.gain.setTargetAtTime(Math.max(0.00001, target), now + 0.14, 0.32);
+    }
+
+    this.vibrate([16, 28, 10]);
   }
 
   public playPowerOff(): void {
@@ -343,23 +448,37 @@ class FolioAudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Reverse rail discharge sweep + relay click
+    // Classic CRT flyback discharge whistle-down + electrostatic collapse snap
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(75, now + 0.24);
-    g.gain.setValueAtTime(0.045, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+    osc.frequency.setValueAtTime(540, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.28);
+    g.gain.setValueAtTime(0.065, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
     osc.connect(g).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.28);
+    osc.stop(now + 0.32);
+
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2400, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.07, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+      n.connect(hp).connect(ng).connect(ctx.destination);
+      n.start(now);
+      n.stop(now + 0.05);
+    }
 
     this.playModeClick();
   }
 
   // =========================================================================
-  // 2. LOW-LEVEL AMBIENT SCREEN HUM
+  // 2. LOW-LEVEL AMBIENT MONITOR / SCREEN HUM
   // =========================================================================
   private ensureHumGraph(): void {
     if (!this.ctx || this.humMasterGain) return;
@@ -370,53 +489,65 @@ class FolioAudioEngine {
     master.connect(ctx.destination);
     this.humMasterGain = master;
 
-    // 60 Hz fundamental + 120 Hz harmonic through tight bandpass
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(92, ctx.currentTime);
-    bp.Q.setValueAtTime(1.4, ctx.currentTime);
-    bp.connect(master);
+    // Warm transformer / CRT mains hum filter (passes 60Hz, 120Hz, 180Hz warmly for phone & headphones)
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(290, ctx.currentTime);
+    lp.Q.setValueAtTime(0.9, ctx.currentTime);
+    lp.connect(master);
 
+    // 60 Hz mains fundamental (deep warmth on headphones & speakers)
     const osc60 = ctx.createOscillator();
     osc60.type = 'sine';
     osc60.frequency.setValueAtTime(60, ctx.currentTime);
     const g60 = ctx.createGain();
-    g60.gain.setValueAtTime(0.65, ctx.currentTime);
-    osc60.connect(g60).connect(bp);
+    g60.gain.setValueAtTime(0.55, ctx.currentTime);
+    osc60.connect(g60).connect(lp);
     osc60.start();
     this.humOsc60 = osc60;
 
+    // 120 Hz transformer harmonic
     const osc120 = ctx.createOscillator();
     osc120.type = 'triangle';
     osc120.frequency.setValueAtTime(120, ctx.currentTime);
     const g120 = ctx.createGain();
-    g120.gain.setValueAtTime(0.24, ctx.currentTime);
-    osc120.connect(g120).connect(bp);
+    g120.gain.setValueAtTime(0.38, ctx.currentTime);
+    osc120.connect(g120).connect(lp);
     osc120.start();
     this.humOsc120 = osc120;
 
-    // Subtle phosphor / LCD regulator harmonic (active on CRT & DMG themes)
+    // 180 Hz 3rd harmonic — ensures authentic warm monitor hum is clearly felt on phone/iPad speakers
+    const osc180 = ctx.createOscillator();
+    osc180.type = 'sine';
+    osc180.frequency.setValueAtTime(180, ctx.currentTime);
+    const g180 = ctx.createGain();
+    g180.gain.setValueAtTime(0.24, ctx.currentTime);
+    osc180.connect(g180).connect(lp);
+    osc180.start();
+    this.humOsc180 = osc180;
+
+    // Subtle 240 Hz CRT deflection / LCD regulator harmonic
     const oscCrt = ctx.createOscillator();
     oscCrt.type = 'sine';
     oscCrt.frequency.setValueAtTime(240, ctx.currentTime);
     const crtGain = ctx.createGain();
-    crtGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    crtGain.gain.setValueAtTime(0.08, ctx.currentTime);
     oscCrt.connect(crtGain).connect(master);
     oscCrt.start();
     this.humOscCrt = oscCrt;
     this.humCrtGain = crtGain;
 
-    // Ultra-quiet air floor
+    // Soft electrostatic powered-glass air floor
     if (this.noiseBuffer) {
       const airSrc = ctx.createBufferSource();
       airSrc.buffer = this.noiseBuffer;
       airSrc.loop = true;
       const airFilter = ctx.createBiquadFilter();
       airFilter.type = 'bandpass';
-      airFilter.frequency.setValueAtTime(1800, ctx.currentTime);
-      airFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+      airFilter.frequency.setValueAtTime(2600, ctx.currentTime);
+      airFilter.Q.setValueAtTime(1.1, ctx.currentTime);
       const airGain = ctx.createGain();
-      airGain.gain.setValueAtTime(0.06, ctx.currentTime);
+      airGain.gain.setValueAtTime(0.07, ctx.currentTime);
       airSrc.connect(airFilter).connect(airGain).connect(master);
       airSrc.start();
       this.humAirSource = airSrc;
@@ -428,15 +559,15 @@ class FolioAudioEngine {
     switch (theme) {
       case 'amber-phosphor':
       case 'green-phosphor':
-        return { base: 1.55, crt: 0.22, air: 0.14 };
+        return { base: 1.45, crt: 0.26, air: 0.13 };
       case 'dmg-olive':
-        return { base: 1.25, crt: 0.15, air: 0.1 };
+        return { base: 1.25, crt: 0.18, air: 0.1 };
       case 'crimson-night':
       case 'night-obsidian':
-        return { base: 0.85, crt: 0.04, air: 0.07 };
+        return { base: 1.0, crt: 0.11, air: 0.08 };
       default:
-        // E-Ink Paper / Vellum / Parchment / Slate — ultra soft rail whisper
-        return { base: 0.55, crt: 0.0, air: 0.05 };
+        // E-Ink Paper / Vellum / Parchment / Slate — gentle, cozy low-level hardware monitor hum
+        return { base: 0.85, crt: 0.08, air: 0.07 };
     }
   }
 
@@ -871,6 +1002,106 @@ class FolioAudioEngine {
     osc.stop(now + 0.036);
 
     this.vibrate(8);
+  }
+
+  /** Tactile plunger travel thock on pointerdown for the separate LIB (brown) and SYS (gray) push switches */
+  public playPushButtonDown(variant: 'lib' | 'sys'): void {
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Warm bakelite/polymer body for brown LIB; crisper cool slate housing for gray SYS
+    const startFreq = variant === 'lib' ? 275 : 345;
+    const endFreq = variant === 'lib' ? 82 : 108;
+
+    const body = ctx.createOscillator();
+    const bodyG = ctx.createGain();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(startFreq, now);
+    body.frequency.exponentialRampToValueAtTime(endFreq, now + 0.026);
+    bodyG.gain.setValueAtTime(0.16, now);
+    bodyG.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    body.connect(bodyG).connect(ctx.destination);
+    body.start(now);
+    body.stop(now + 0.038);
+
+    // Subtle plunger-in-socket friction click
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(variant === 'lib' ? 1450 : 2050, now);
+      bp.Q.setValueAtTime(2.6, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.12, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.015);
+      n.connect(bp).connect(ng).connect(ctx.destination);
+      n.start(now);
+      n.stop(now + 0.02);
+    }
+
+    this.vibrate(7);
+  }
+
+  /** Realistic latching pushbutton click-snick when LIB or SYS locks IN or pops OUT */
+  public playPushButtonLatch(variant: 'lib' | 'sys', engaged: boolean): void {
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const basePitch = variant === 'lib' ? (engaged ? 780 : 940) : engaged ? 980 : 1180;
+
+    // Primary mechanical switch leaf snap
+    const snap = ctx.createOscillator();
+    const snapG = ctx.createGain();
+    snap.type = 'triangle';
+    snap.frequency.setValueAtTime(basePitch, now);
+    snap.frequency.exponentialRampToValueAtTime(basePitch * 0.28, now + 0.024);
+    snapG.gain.setValueAtTime(0.18, now);
+    snapG.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+    snap.connect(snapG).connect(ctx.destination);
+    snap.start(now);
+    snap.stop(now + 0.035);
+
+    // Metallic contact transient
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(variant === 'lib' ? 2350 : 2950, now);
+      bp.Q.setValueAtTime(3.6, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.19, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.016);
+      n.connect(bp).connect(ng).connect(ctx.destination);
+      n.start(now);
+      n.stop(now + 0.02);
+    }
+
+    // Secondary mechanical latch catch (15ms later when locking IN) or upward spring return pop (when releasing)
+    const catchDelay = engaged ? 0.016 : 0.02;
+    const catchOsc = ctx.createOscillator();
+    const catchG = ctx.createGain();
+    catchOsc.type = 'sine';
+    catchOsc.frequency.setValueAtTime(
+      engaged ? (variant === 'lib' ? 1320 : 1580) : variant === 'lib' ? 1680 : 1960,
+      now + catchDelay
+    );
+    catchOsc.frequency.exponentialRampToValueAtTime(
+      engaged ? 420 : 620,
+      now + catchDelay + 0.022
+    );
+    catchG.gain.setValueAtTime(0.11, now + catchDelay);
+    catchG.gain.exponentialRampToValueAtTime(0.0001, now + catchDelay + 0.028);
+    catchOsc.connect(catchG).connect(ctx.destination);
+    catchOsc.start(now + catchDelay);
+    catchOsc.stop(now + catchDelay + 0.032);
+
+    this.vibrate(engaged ? [10, 14, 7] : 9);
   }
 
   /** Subtle electrostatic flutter during e-ink screen refresh */
