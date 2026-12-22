@@ -18,6 +18,8 @@ interface MiniKeyboardProps {
   /** Whether the user is actively typing a search query (forces QWERTY mode open) */
   forceTyping?: boolean;
   onTypingModeChange?: (typing: boolean) => void;
+  /** True while device is powered off, booting, or shutting down */
+  disabled?: boolean;
 }
 
 const ROW_1_ALPHA = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
@@ -33,6 +35,7 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
   primaryActionLabel = 'OK / SELECT',
   forceTyping = false,
   onTypingModeChange,
+  disabled = false,
 }) => {
   const [shift, setShift] = useState(false);
   const [numMode, setNumMode] = useState(false);
@@ -71,6 +74,11 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
 
   const startHoldDirection = (dir: 'up' | 'down' | 'left' | 'right') => {
     stopHold();
+    if (disabled) {
+      audioEngine.playDeadSwitchClick();
+      onKeyRef.current({ type: 'arrow', dir });
+      return;
+    }
     audioEngine.unlock(false);
     audioEngine.playDpadStep();
     onKeyRef.current({ type: 'arrow', dir });
@@ -84,6 +92,11 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
   };
 
   const emitChar = (ch: string) => {
+    if (disabled) {
+      audioEngine.playDeadSwitchClick();
+      onKey({ type: 'char', value: ch.toLowerCase() });
+      return;
+    }
     audioEngine.unlock(false);
     audioEngine.playKeyTap('char');
     const out = numMode ? ch : shift ? ch.toUpperCase() : ch.toLowerCase();
@@ -92,6 +105,11 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
   };
 
   const emitAction = (action: HardwareKeyAction, sound: 'space' | 'action' = 'action') => {
+    if (disabled) {
+      audioEngine.playDeadSwitchClick();
+      onKey(action);
+      return;
+    }
     audioEngine.unlock(false);
     if (action.type === 'arrow') {
       audioEngine.playDpadStep();
@@ -102,12 +120,22 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
   };
 
   const emitPrimaryOk = () => {
+    if (disabled) {
+      audioEngine.playDeadSwitchClick();
+      onKey({ type: 'enter' });
+      return;
+    }
     audioEngine.unlock(false);
     audioEngine.playPrimaryOk();
     onKey({ type: 'enter' });
   };
 
   const setTyping = (next: boolean) => {
+    if (disabled) {
+      audioEngine.playDeadSwitchClick();
+      onKey({ type: 'enter' });
+      return;
+    }
     audioEngine.unlock(false);
     if (!next) {
       audioEngine.playPrimaryOk();
@@ -305,8 +333,13 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
       >
         <button
           type="button"
-          className={`kbd-pill kbd-pill-fn ${shift ? 'is-latched' : ''}`}
+          className={`kbd-pill kbd-pill-fn ${shift && !disabled ? 'is-latched' : ''}`}
           onClick={() => {
+            if (disabled) {
+              audioEngine.playDeadSwitchClick();
+              onKey({ type: 'enter' });
+              return;
+            }
             audioEngine.unlock(false);
             audioEngine.playKeyTap('action');
             setShift((s) => !s);
@@ -322,8 +355,13 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
         ))}
         <button
           type="button"
-          className={`kbd-pill kbd-pill-fn ${numMode ? 'is-latched' : ''}`}
+          className={`kbd-pill kbd-pill-fn ${numMode && !disabled ? 'is-latched' : ''}`}
           onClick={() => {
+            if (disabled) {
+              audioEngine.playDeadSwitchClick();
+              onKey({ type: 'enter' });
+              return;
+            }
             audioEngine.unlock(false);
             audioEngine.playKeyTap('action');
             setNumMode((n) => !n);
@@ -346,6 +384,7 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
           type="button"
           className="kbd-pill kbd-pill-ok"
           onPointerDown={() => {
+            if (disabled) return;
             audioEngine.unlock(false);
             audioEngine.playOkDown();
           }}
@@ -367,6 +406,7 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
             type="button"
             className="kbd-pill kbd-pill-ok"
             onPointerDown={() => {
+              if (disabled) return;
               audioEngine.unlock(false);
               audioEngine.playOkDown();
             }}

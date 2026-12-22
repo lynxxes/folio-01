@@ -18,6 +18,7 @@ import {
   GutendexBook,
   LibTab,
   PageContent,
+  PowerState,
   ScreenMode,
   StoredBookMeta,
   SysTab,
@@ -30,7 +31,7 @@ interface EInkScreenProps {
   libTab: LibTab;
   sysTab: SysTab;
   themeSubTab: ThemeSubTab;
-  isSleeping: boolean;
+  powerState: PowerState;
   flashNonce: number;
   bootNonce: number;
   powerOffNonce: number;
@@ -202,7 +203,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   libTab,
   sysTab,
   themeSubTab,
-  isSleeping,
+  powerState,
   flashNonce,
   bootNonce,
   powerOffNonce,
@@ -241,6 +242,10 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   const [isMonitorBooting, setIsMonitorBooting] = useState(false);
   const [isPoweringOff, setIsPoweringOff] = useState(false);
 
+  const isPoweredOff = powerState === 'off';
+  const isBooting = powerState === 'booting';
+  const isShuttingDown = powerState === 'shutting-down';
+
   // Trigger authentic e-ink refresh ghost/flash animation on flashNonce bump
   useEffect(() => {
     if (!settings.einkFlash || flashNonce === 0) return;
@@ -249,7 +254,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
     return () => clearTimeout(t);
   }, [flashNonce, settings.einkFlash]);
 
-  // Trigger authentic old-monitor CRT flash-on sequence on initial boot, PWR wake, or audio audition
+  // Trigger authentic handheld CRT/LCD flash-on beam when booting
   useEffect(() => {
     if (bootNonce === 0) return;
     setIsPoweringOff(false);
@@ -258,12 +263,12 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
     return () => clearTimeout(t);
   }, [bootNonce]);
 
-  // Trigger brief old-monitor CRT collapse-to-dot when powering off into standby
+  // Trigger realistic handheld CRT/LCD flash-off collapse when powering off
   useEffect(() => {
     if (powerOffNonce === 0) return;
     setIsMonitorBooting(false);
     setIsPoweringOff(true);
-    const t = window.setTimeout(() => setIsPoweringOff(false), 390);
+    const t = window.setTimeout(() => setIsPoweringOff(false), 560);
     return () => clearTimeout(t);
   }, [powerOffNonce]);
 
@@ -284,7 +289,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isDualSpread, settings.marginLevel, mode, tutorialStep, onMeasureReadingArea]);
+  }, [isDualSpread, settings.marginLevel, mode, tutorialStep, powerState, onMeasureReadingArea]);
 
   const marginPx =
     settings.marginLevel === 'tight' ? 10 : settings.marginLevel === 'wide' ? 24 : 16;
@@ -301,11 +306,14 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   const totalDeviceBytes = deviceBooks.reduce((acc, b) => acc + (b.byteSize || 0), 0);
   const activeReadingFont = getReadingFont(settings.readingFont);
   const activeStation = getMusicStation(settings.musicPreset);
+  const bootWordmarkChars = 'FOLIO-01'.split('');
 
   return (
     <div
       id="folio-eink-panel"
-      className={`eink-panel ${isMonitorBooting ? 'is-monitor-booting' : ''}`}
+      className={`eink-panel ${isPoweredOff ? 'is-powered-off' : ''} ${
+        isMonitorBooting ? 'is-monitor-booting' : ''
+      }`}
       aria-live="polite"
     >
       {/* Authentic retro dot-matrix LCD cell grid, polarizer vignette, CRT/DMG FX, and flash */}
@@ -317,7 +325,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
         aria-hidden="true"
       />
 
-      {/* Old-monitor CRT flash-on boot sequence */}
+      {/* Old-monitor / handheld LCD rail flash-on boot beam */}
       {isMonitorBooting && (
         <div
           key={`boot-${bootNonce}`}
@@ -331,60 +339,108 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
         </div>
       )}
 
-      {/* Old-monitor CRT power-off collapse */}
-      {isPoweringOff && (
+      {/* Realistic handheld CRT/LCD power-off flash & horizontal beam collapse to center dot */}
+      {(isPoweringOff || isShuttingDown) && (
         <div
           key={`off-${powerOffNonce}`}
           id="folio-crt-poweroff-overlay"
           className="crt-poweroff-overlay"
           aria-hidden="true"
         >
+          <div className="crt-poweroff-flash" />
           <div className="crt-poweroff-beam" />
         </div>
       )}
 
       {/* ==================================================================
-          STANDBY / SLEEP SCREEN
+          POWERED-OFF STATE (UNLIT DARK HANDHELD LCD GLASS)
          ================================================================== */}
-      {isSleeping ? (
-        <div className="relative z-10 flex-1 flex flex-col items-center justify-between p-5 text-center hw-noselect">
-          <div className="w-full flex items-center justify-between font-mono text-[9px] tracking-[0.18em] opacity-65 border-b border-[var(--screen-rule)] pb-2">
-            <span>FOLIO-01 // STANDBY</span>
-            <span>DISPLAY RETAINED</span>
+      {isPoweredOff ? (
+        <div
+          id="folio-poweroff-screen"
+          className="relative z-10 flex-1 flex flex-col items-center justify-end pb-5 px-5 text-center hw-noselect"
+        >
+          <div className="font-mono text-[8.5px] sm:text-[9.5px] tracking-[0.22em] opacity-45 flex items-center gap-1.5">
+            <span>PRESS</span>
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 2.5v8.5" />
+              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+            </svg>
+            <span>TO POWER ON</span>
+          </div>
+        </div>
+      ) : isBooting ? (
+        /* ==================================================================
+           ANIMATED FOLIO-01 HANDHELD STARTUP LOGO & BIOS POST SEQUENCE
+           ================================================================== */
+        <div key={`splash-${bootNonce}`} id="folio-boot-splash" className="boot-splash-stage">
+          <div className="boot-bios-row">
+            <span>FOLIO-01 BIOS v1.0</span>
+            <span>DISPLAY RAIL OK</span>
           </div>
 
-          <div className="flex flex-col items-center gap-3 my-auto">
+          <div className="boot-centerpiece">
+            {/* Animated Geometric Open-Book Emblem + Dropping Bookmark Ribbon */}
             <svg
-              width="62"
-              height="62"
+              className="boot-emblem"
               viewBox="0 0 64 64"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.6"
+              strokeWidth="2"
+              aria-hidden="true"
             >
-              <rect x="8" y="10" width="48" height="44" rx="2" />
-              <line x1="32" y1="10" x2="32" y2="54" />
-              <line x1="14" y1="20" x2="26" y2="20" />
-              <line x1="14" y1="26" x2="26" y2="26" />
-              <line x1="14" y1="32" x2="24" y2="32" />
-              <line x1="38" y1="20" x2="50" y2="20" />
-              <line x1="38" y1="26" x2="50" y2="26" />
-              <line x1="38" y1="32" x2="48" y2="32" />
-              <path d="M 42 54 L 42 40 L 46 43 L 50 40 L 50 54" fill="currentColor" />
+              <rect x="6" y="10" width="52" height="42" rx="2.5" />
+              <line x1="32" y1="10" x2="32" y2="52" />
+              <line x1="13" y1="20" x2="26" y2="20" strokeWidth="1.6" />
+              <line x1="13" y1="26" x2="26" y2="26" strokeWidth="1.6" />
+              <line x1="13" y1="32" x2="23" y2="32" strokeWidth="1.6" />
+              <line x1="38" y1="20" x2="51" y2="20" strokeWidth="1.6" />
+              <line x1="38" y1="26" x2="51" y2="26" strokeWidth="1.6" />
+              <line x1="38" y1="32" x2="47" y2="32" strokeWidth="1.6" />
+              <path
+                className="boot-emblem-ribbon"
+                d="M 42 10 L 50 10 L 50 28 L 46 24.5 L 42 28 Z"
+                fill="currentColor"
+                stroke="none"
+              />
             </svg>
-            <div style={{ fontFamily: 'var(--font-serif)' }} className="text-xl font-semibold">
-              {activeBook.title}
+
+            {/* Staggered Animated FOLIO-01 Wordmark with Phosphor Lock-In Sweep */}
+            <div className="boot-logo-wordmark" aria-label="FOLIO-01">
+              {bootWordmarkChars.map((ch, idx) => (
+                <span
+                  key={`${ch}-${idx}`}
+                  className="boot-logo-char"
+                  style={{ animationDelay: `${360 + idx * 65}ms` }}
+                >
+                  {ch}
+                </span>
+              ))}
+              <span className="boot-logo-sheen" aria-hidden="true" />
             </div>
-            <div className="font-mono text-[10px] tracking-[0.16em] opacity-70 uppercase">
-              {activeBook.author}
-            </div>
-            <div className="font-mono text-[10px] tracking-[0.14em] opacity-60 mt-1">
-              {formattedPct} · P. {displayPageNum} / {displayTotalNum}
-            </div>
+
+            <div className="boot-logo-rule" aria-hidden="true" />
+            <div className="boot-logo-subtitle">E-READING DEVICE</div>
           </div>
 
-          <div className="w-full font-mono text-[9px] tracking-[0.18em] opacity-75 border-t border-[var(--screen-rule)] pt-2">
-            PRESS PWR OR ANY HARDWARE KEY TO WAKE
+          <div className="boot-post-footer">
+            <div className="boot-post-track">
+              <div className="boot-post-fill" />
+            </div>
+            <div className="flex items-center justify-between font-mono text-[8px] tracking-[0.16em] opacity-75">
+              <span>LOADING FONT ROM &amp; LIBRARY</span>
+              <span>64K OK</span>
+            </div>
           </div>
         </div>
       ) : tutorialStep !== null ? (
@@ -1223,9 +1279,9 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     />
                     <RetroRow
                       selected={sysCursor === 6}
-                      label="AUDITION MONITOR STARTUP"
-                      sublabel="CRT flash-on + degauss thrum + hum + chime"
-                      rightText="OK PLAY"
+                      label="REPLAY STARTUP SEQUENCE"
+                      sublabel="Screen flash, animated FOLIO-01 logo & jingle"
+                      rightText="OK BOOT"
                     />
 
                     <div className="mt-1 pt-1 border-t border-[var(--screen-ink)] flex items-center justify-between text-[8.5px] font-bold tracking-[0.14em] opacity-85">

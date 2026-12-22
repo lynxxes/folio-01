@@ -7,12 +7,19 @@ interface OdometerProps {
   pageNumber: number;
   /** 'percent' shows 064% book read; 'page' shows 0004 page counter */
   mode: 'percent' | 'page';
+  isPoweredOff?: boolean;
   onClick?: () => void;
 }
 
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
-export const Odometer: React.FC<OdometerProps> = ({ percent, pageNumber, mode, onClick }) => {
+export const Odometer: React.FC<OdometerProps> = ({
+  percent,
+  pageNumber,
+  mode,
+  isPoweredOff = false,
+  onClick,
+}) => {
   const isPercent = mode === 'percent';
   const digits = isPercent
     ? String(Math.max(0, Math.min(100, Math.round(percent)))).padStart(3, '0').split('').map(Number)
@@ -26,11 +33,13 @@ export const Odometer: React.FC<OdometerProps> = ({ percent, pageNumber, mode, o
           type="button"
           onClick={onClick}
           title={
-            isPercent
-              ? 'Book progress % (click to switch to page number / jump)'
-              : 'Page number (click to switch back to % read)'
+            isPoweredOff
+              ? 'Device powered off'
+              : isPercent
+                ? 'Book progress % (click to switch to page number / jump)'
+                : 'Page number (click to switch back to % read)'
           }
-          className="odometer-window cursor-pointer focus:outline-none"
+          className={`odometer-window cursor-pointer focus:outline-none ${isPoweredOff ? 'is-powered-off' : ''}`}
           aria-label={isPercent ? `${Math.round(percent)} percent read` : `Page ${pageNumber}`}
         >
           {digits.map((digit, idx) => (

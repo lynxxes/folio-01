@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { audioEngine } from '../services/AudioEngine';
-import { ChassisThemeId, ScreenMode } from '../types/folio';
+import { ChassisThemeId, PowerState, ScreenMode } from '../types/folio';
 import { HardwareKeyAction, MiniKeyboard } from './MiniKeyboard';
 import { Odometer } from './Odometer';
 import { PageRoller } from './PageRoller';
@@ -11,7 +11,8 @@ interface ChassisProps {
   isLandscapeFolio: boolean;
   screenMode: ScreenMode;
   isBusy: boolean;
-  isSleeping: boolean;
+  powerState: PowerState;
+  powerHintNonce: number;
   currentPage: number;
   totalPages: number;
   readPercent: number;
@@ -80,7 +81,8 @@ export const Chassis: React.FC<ChassisProps> = ({
   isLandscapeFolio,
   screenMode,
   isBusy,
-  isSleeping,
+  powerState,
+  powerHintNonce,
   currentPage,
   totalPages,
   readPercent,
@@ -105,6 +107,9 @@ export const Chassis: React.FC<ChassisProps> = ({
   children,
 }) => {
   const deviceRef = useRef<HTMLDivElement>(null);
+  const isPoweredOn = powerState === 'on';
+  const isPoweredOff = powerState === 'off';
+  const isBooting = powerState === 'booting';
 
   useEffect(() => {
     const root = document.documentElement;
@@ -142,7 +147,15 @@ export const Chassis: React.FC<ChassisProps> = ({
   const [viewportWidth, setViewportWidth] = React.useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 400
   );
-  const [pressingBtn, setPressingBtn] = React.useState<'lib' | 'sys' | null>(null);
+  const [pressingBtn, setPressingBtn] = React.useState<'lib' | 'sys' | 'pwr' | null>(null);
+  const [isHintingPwr, setIsHintingPwr] = React.useState(false);
+
+  useEffect(() => {
+    if (powerHintNonce === 0) return;
+    setIsHintingPwr(true);
+    const t = window.setTimeout(() => setIsHintingPwr(false), 540);
+    return () => clearTimeout(t);
+  }, [powerHintNonce]);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -160,10 +173,16 @@ export const Chassis: React.FC<ChassisProps> = ({
           type="button"
           className="hw-paddle"
           onPointerDown={() => {
+            if (!isPoweredOn) return;
             audioEngine.unlock(false);
             audioEngine.playPaddleDown();
           }}
           onClick={() => {
+            if (!isPoweredOn) {
+              audioEngine.playDeadSwitchClick();
+              onPrevPage();
+              return;
+            }
             audioEngine.unlock(false);
             audioEngine.playPaddle('prev');
             onPrevPage();
@@ -180,10 +199,16 @@ export const Chassis: React.FC<ChassisProps> = ({
           type="button"
           className="hw-paddle"
           onPointerDown={() => {
+            if (!isPoweredOn) return;
             audioEngine.unlock(false);
             audioEngine.playPaddleDown();
           }}
           onClick={() => {
+            if (!isPoweredOn) {
+              audioEngine.playDeadSwitchClick();
+              onNextPage();
+              return;
+            }
             audioEngine.unlock(false);
             audioEngine.playPaddle('next');
             onNextPage();
@@ -198,13 +223,21 @@ export const Chassis: React.FC<ChassisProps> = ({
         <button
           id="hw-btn-mark"
           type="button"
-          className={`hw-mark-btn ${isBookmarked || menuActive ? 'is-marked' : ''}`}
+          className={`hw-mark-btn ${isPoweredOn && (isBookmarked || menuActive) ? 'is-marked' : ''}`}
           onPointerDown={() => {
+            if (!isPoweredOn) return;
             audioEngine.unlock(false);
             audioEngine.playMarkDown();
           }}
-          onClick={onToggleMark}
-          aria-pressed={isBookmarked}
+          onClick={() => {
+            if (!isPoweredOn) {
+              audioEngine.playDeadSwitchClick();
+              onToggleMark();
+              return;
+            }
+            onToggleMark();
+          }}
+          aria-pressed={isPoweredOn && isBookmarked}
         >
           <span>{markPaddleLabel}</span>
         </button>
@@ -245,7 +278,7 @@ export const Chassis: React.FC<ChassisProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Separate Physical Push-In Button: LIBRARY (Warm Matte Brown) */}
             <div className="hw-push-socket">
               <button
@@ -253,6 +286,7 @@ export const Chassis: React.FC<ChassisProps> = ({
                 type="button"
                 onPointerDown={() => {
                   setPressingBtn('lib');
+                  if (!isPoweredOn) return;
                   audioEngine.unlock(false);
                   audioEngine.playPushButtonDown('lib');
                 }}
@@ -260,15 +294,20 @@ export const Chassis: React.FC<ChassisProps> = ({
                 onPointerCancel={() => setPressingBtn((b) => (b === 'lib' ? null : b))}
                 onPointerLeave={() => setPressingBtn((b) => (b === 'lib' ? null : b))}
                 onClick={() => {
+                  if (!isPoweredOn) {
+                    audioEngine.playDeadSwitchClick();
+                    onToggleLib();
+                    return;
+                  }
                   audioEngine.unlock(false);
-                  const willEngage = isSleeping || screenMode !== 'lib';
+                  const willEngage = screenMode !== 'lib';
                   audioEngine.playPushButtonLatch('lib', willEngage);
                   onToggleLib();
                 }}
                 className={`hw-push-btn hw-push-brown ${
-                  screenMode === 'lib' && !isSleeping ? 'is-active' : ''
+                  screenMode === 'lib' && isPoweredOn ? 'is-active' : ''
                 } ${pressingBtn === 'lib' ? 'is-pressing' : ''}`}
-                aria-pressed={screenMode === 'lib' && !isSleeping}
+                aria-pressed={screenMode === 'lib' && isPoweredOn}
                 title="Library & Free Books"
               >
                 <span className="hw-push-led" aria-hidden="true" />
@@ -283,6 +322,7 @@ export const Chassis: React.FC<ChassisProps> = ({
                 type="button"
                 onPointerDown={() => {
                   setPressingBtn('sys');
+                  if (!isPoweredOn) return;
                   audioEngine.unlock(false);
                   audioEngine.playPushButtonDown('sys');
                 }}
@@ -290,15 +330,20 @@ export const Chassis: React.FC<ChassisProps> = ({
                 onPointerCancel={() => setPressingBtn((b) => (b === 'sys' ? null : b))}
                 onPointerLeave={() => setPressingBtn((b) => (b === 'sys' ? null : b))}
                 onClick={() => {
+                  if (!isPoweredOn) {
+                    audioEngine.playDeadSwitchClick();
+                    onToggleSys();
+                    return;
+                  }
                   audioEngine.unlock(false);
-                  const willEngage = isSleeping || screenMode !== 'sys';
+                  const willEngage = screenMode !== 'sys';
                   audioEngine.playPushButtonLatch('sys', willEngage);
                   onToggleSys();
                 }}
                 className={`hw-push-btn hw-push-gray ${
-                  screenMode === 'sys' && !isSleeping ? 'is-active' : ''
+                  screenMode === 'sys' && isPoweredOn ? 'is-active' : ''
                 } ${pressingBtn === 'sys' ? 'is-pressing' : ''}`}
-                aria-pressed={screenMode === 'sys' && !isSleeping}
+                aria-pressed={screenMode === 'sys' && isPoweredOn}
                 title="System Settings & Themes"
               >
                 <span className="hw-push-led" aria-hidden="true" />
@@ -306,28 +351,57 @@ export const Chassis: React.FC<ChassisProps> = ({
               </button>
             </div>
 
-            <button
-              id="hw-btn-pwr"
-              type="button"
-              onPointerDown={() => {
-                audioEngine.unlock(false);
-                audioEngine.playPowerDown();
-              }}
-              onClick={onTogglePower}
-              title={isSleeping ? 'Power On FOLIO-01' : 'Sleep / Wake FOLIO-01'}
-              className="flex flex-col items-center gap-1 p-0.5 bg-transparent border-0 cursor-pointer focus:outline-none"
-              aria-label={isSleeping ? 'Wake device' : 'Sleep device'}
+            {/* Dedicated Recessed Tactile Hardware POWER Switch */}
+            <div
+              className={`hw-push-socket hw-pwr-socket ${isPoweredOff ? 'is-off-ready' : ''} ${
+                isHintingPwr ? 'is-hinting' : ''
+              }`}
             >
-              <span
-                className={`pwr-jewel ${isSleeping ? 'is-sleeping' : ''} ${isBusy && !isSleeping ? 'is-pulsing' : ''}`}
-              />
-              <span
-                className="text-[7px] font-bold tracking-[0.16em] hw-engraved leading-none"
-                style={{ color: 'var(--chassis-ink-muted)' }}
+              <button
+                id="hw-btn-pwr"
+                type="button"
+                onPointerDown={() => {
+                  setPressingBtn('pwr');
+                  audioEngine.unlock(false);
+                  audioEngine.playPowerDown();
+                }}
+                onPointerUp={() => setPressingBtn((b) => (b === 'pwr' ? null : b))}
+                onPointerCancel={() => setPressingBtn((b) => (b === 'pwr' ? null : b))}
+                onPointerLeave={() => setPressingBtn((b) => (b === 'pwr' ? null : b))}
+                onClick={onTogglePower}
+                title={isPoweredOff ? 'Power On FOLIO-01' : 'Power Off FOLIO-01'}
+                className={`hw-push-btn hw-push-pwr ${
+                  isPoweredOn
+                    ? 'is-on'
+                    : isBooting
+                      ? 'is-on is-booting'
+                      : isPoweredOff
+                        ? 'is-off'
+                        : ''
+                } ${isBusy && isPoweredOn ? 'is-busy' : ''} ${
+                  pressingBtn === 'pwr' ? 'is-pressing' : ''
+                }`}
+                aria-pressed={isPoweredOn || isBooting}
+                aria-label={isPoweredOff ? 'Power On FOLIO-01' : 'Power Off FOLIO-01'}
               >
-                PWR
-              </span>
-            </button>
+                <span className="hw-pwr-led" aria-hidden="true" />
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="relative z-[1] shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2.5v8.5" />
+                  <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                </svg>
+              </button>
+            </div>
           </div>
         </header>
 
@@ -361,12 +435,13 @@ export const Chassis: React.FC<ChassisProps> = ({
                     onStep={onRollerStep}
                     totalPages={totalPages}
                     currentPage={currentPage}
-                    disabled={isSleeping}
+                    disabled={!isPoweredOn}
                   />
                   <Odometer
                     percent={readPercent}
                     pageNumber={currentPage + 1}
                     mode={odometerMode}
+                    isPoweredOff={isPoweredOff}
                     onClick={onOdometerClick}
                   />
                 </div>
@@ -388,6 +463,7 @@ export const Chassis: React.FC<ChassisProps> = ({
                 primaryActionLabel={primaryActionLabel}
                 forceTyping={forceTyping}
                 onTypingModeChange={onTypingModeChange}
+                disabled={!isPoweredOn}
               />
             </section>
           </>
@@ -398,12 +474,13 @@ export const Chassis: React.FC<ChassisProps> = ({
                 onStep={onRollerStep}
                 totalPages={totalPages}
                 currentPage={currentPage}
-                disabled={isSleeping}
+                disabled={!isPoweredOn}
               />
               <Odometer
                 percent={readPercent}
                 pageNumber={currentPage + 1}
                 mode={odometerMode}
+                isPoweredOff={isPoweredOff}
                 onClick={onOdometerClick}
               />
             </div>
@@ -419,6 +496,7 @@ export const Chassis: React.FC<ChassisProps> = ({
                 primaryActionLabel={primaryActionLabel}
                 forceTyping={forceTyping}
                 onTypingModeChange={onTypingModeChange}
+                disabled={!isPoweredOn}
               />
             </div>
           </section>

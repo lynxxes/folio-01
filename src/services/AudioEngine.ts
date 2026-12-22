@@ -643,44 +643,66 @@ class FolioAudioEngine {
     capOsc.start(now + 0.04);
     capOsc.stop(now + 0.55);
 
-    // E) Minimal 2-note warm Rhodes/analog ready chime as image locks in (D4 -> A4)
-    const notes = [
-      { freq: 293.66, start: now + 0.34, dur: 0.65, peak: 0.075 },
-      { freq: 440.0, start: now + 0.49, dur: 0.92, peak: 0.08 },
+    // E) Iconic FOLIO-01 Handheld Computer Startup Jingle
+    //    Charming ascending pocket-computer arpeggio (F4 -> A4 -> C5 -> E5 -> G5)
+    //    resolving into a warm Fmaj9 Rhodes/bell chime timed to the animated FOLIO-01 logo!
+    const jingleNotes = [
+      { freq: 349.23, start: now + 0.42, dur: 0.42, peak: 0.085, bell: 0.28 }, // F4
+      { freq: 440.0, start: now + 0.56, dur: 0.44, peak: 0.09, bell: 0.3 },    // A4
+      { freq: 523.25, start: now + 0.70, dur: 0.48, peak: 0.095, bell: 0.34 }, // C5
+      { freq: 659.25, start: now + 0.84, dur: 0.56, peak: 0.095, bell: 0.36 }, // E5
+      { freq: 783.99, start: now + 0.99, dur: 1.15, peak: 0.105, bell: 0.42 }, // G5 (hero lock-in!)
+      // Warm resolving lower harmony chord under the final G5 lock-in
+      { freq: 349.23, start: now + 0.99, dur: 1.05, peak: 0.055, bell: 0.14 }, // F4
+      { freq: 523.25, start: now + 1.01, dur: 1.05, peak: 0.052, bell: 0.16 }, // C5
     ];
-    for (const note of notes) {
+
+    for (const note of jingleNotes) {
       const fund = ctx.createOscillator();
       const tine = ctx.createOscillator();
+      const shimmer = ctx.createOscillator();
       const lpf = ctx.createBiquadFilter();
       const g = ctx.createGain();
       const tineG = ctx.createGain();
+      const shimmerG = ctx.createGain();
 
       fund.type = 'sine';
       fund.frequency.setValueAtTime(note.freq, note.start);
 
       tine.type = 'triangle';
-      tine.frequency.setValueAtTime(note.freq * 2.002, note.start);
+      tine.frequency.setValueAtTime(note.freq * 2.001, note.start);
+
+      // Subtle retro handheld square-wave ping on attack for nostalgic pocket-computer sparkle
+      shimmer.type = 'square';
+      shimmer.frequency.setValueAtTime(note.freq * 2.0, note.start);
 
       lpf.type = 'lowpass';
-      lpf.frequency.setValueAtTime(1400, note.start);
-      lpf.frequency.exponentialRampToValueAtTime(520, note.start + note.dur);
+      lpf.frequency.setValueAtTime(2200, note.start);
+      lpf.frequency.exponentialRampToValueAtTime(640, note.start + note.dur);
 
       g.gain.setValueAtTime(0.0001, note.start);
-      g.gain.linearRampToValueAtTime(note.peak, note.start + 0.015);
+      g.gain.linearRampToValueAtTime(note.peak, note.start + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, note.start + note.dur);
 
       tineG.gain.setValueAtTime(0.0001, note.start);
-      tineG.gain.linearRampToValueAtTime(note.peak * 0.25, note.start + 0.008);
-      tineG.gain.exponentialRampToValueAtTime(0.0001, note.start + 0.18);
+      tineG.gain.linearRampToValueAtTime(note.peak * note.bell, note.start + 0.008);
+      tineG.gain.exponentialRampToValueAtTime(0.0001, note.start + Math.min(0.32, note.dur * 0.55));
+
+      shimmerG.gain.setValueAtTime(0.0001, note.start);
+      shimmerG.gain.linearRampToValueAtTime(note.peak * 0.09, note.start + 0.004);
+      shimmerG.gain.exponentialRampToValueAtTime(0.0001, note.start + 0.055);
 
       fund.connect(lpf);
       tine.connect(tineG).connect(lpf);
+      shimmer.connect(shimmerG).connect(lpf);
       lpf.connect(g).connect(ctx.destination);
 
       fund.start(note.start);
       tine.start(note.start);
+      shimmer.start(note.start);
       fund.stop(note.start + note.dur + 0.05);
-      tine.stop(note.start + 0.22);
+      tine.stop(note.start + Math.min(0.36, note.dur * 0.6));
+      shimmer.stop(note.start + 0.07);
     }
 
     // Swell the continuous low-level monitor hum cleanly out of the power-on bloom
@@ -692,7 +714,7 @@ class FolioAudioEngine {
       const themeMult = this.getThemeHumMultiplier(this.config.screenTheme);
       const target =
         !this.isTabHidden && !this.config.isSleeping ? levelGain * themeMult.base : 0.00001;
-      this.humMasterGain.gain.setTargetAtTime(Math.max(0.00001, target), now + 0.14, 0.32);
+      this.humMasterGain.gain.setTargetAtTime(Math.max(0.00001, target), now + 0.25, 0.36);
     }
   }
 
@@ -703,31 +725,83 @@ class FolioAudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Classic CRT flyback discharge whistle-down + electrostatic collapse snap
+    // 1. Heavy mechanical power switch release pop
+    const sw = ctx.createOscillator();
+    const swG = ctx.createGain();
+    sw.type = 'triangle';
+    sw.frequency.setValueAtTime(420, now);
+    sw.frequency.exponentialRampToValueAtTime(95, now + 0.032);
+    swG.gain.setValueAtTime(0.18, now);
+    swG.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+    sw.connect(swG).connect(ctx.destination);
+    sw.start(now);
+    sw.stop(now + 0.044);
+
+    // 2. Classic handheld 2-tone power-down chime sigh (C5 -> F4)
+    const downNotes = [
+      { freq: 523.25, start: now + 0.02, dur: 0.16, peak: 0.06 },
+      { freq: 349.23, start: now + 0.11, dur: 0.26, peak: 0.052 },
+    ];
+    for (const dn of downNotes) {
+      const o = ctx.createOscillator();
+      const og = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(dn.freq, dn.start);
+      o.frequency.exponentialRampToValueAtTime(dn.freq * 0.96, dn.start + dn.dur);
+      og.gain.setValueAtTime(0.0001, dn.start);
+      og.gain.linearRampToValueAtTime(dn.peak, dn.start + 0.01);
+      og.gain.exponentialRampToValueAtTime(0.0001, dn.start + dn.dur);
+      o.connect(og).connect(ctx.destination);
+      o.start(dn.start);
+      o.stop(dn.start + dn.dur + 0.03);
+    }
+
+    // 3. CRT flyback / rail capacitor discharge whistle-down + electrostatic screen collapse snap
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(540, now);
-    osc.frequency.exponentialRampToValueAtTime(62, now + 0.28);
-    g.gain.setValueAtTime(0.065, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.frequency.setValueAtTime(920, now + 0.03);
+    osc.frequency.exponentialRampToValueAtTime(54, now + 0.42);
+    g.gain.setValueAtTime(0.0001, now + 0.03);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
     osc.connect(g).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.32);
+    osc.start(now + 0.03);
+    osc.stop(now + 0.46);
 
     if (this.noiseBuffer) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(2400, now);
+      hp.frequency.setValueAtTime(2600, now);
       const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.07, now);
-      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+      ng.gain.setValueAtTime(0.095, now + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
       n.connect(hp).connect(ng).connect(ctx.destination);
-      n.start(now);
-      n.stop(now + 0.05);
+      n.start(now + 0.04);
+      n.stop(now + 0.13);
     }
+  }
+
+  /** Dry acoustic plastic key tap when pressing buttons while the device is powered OFF */
+  public playDeadSwitchClick(): void {
+    this.triggerHaptic('keyChar');
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.018);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.026);
   }
 
   // =========================================================================

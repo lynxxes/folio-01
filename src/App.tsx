@@ -33,6 +33,7 @@ import {
   LibTab,
   MusicPreset,
   PageContent,
+  PowerState,
   ReadingFontId,
   ScreenMode,
   StoredBookMeta,
@@ -80,10 +81,16 @@ export const App: React.FC = () => {
   const [libTab, setLibTab] = useState<LibTab>('catalog');
   const [sysTab, setSysTab] = useState<SysTab>('themes');
   const [themeSubTab, setThemeSubTab] = useState<ThemeSubTab>('presets');
-  const [isSleeping, setIsSleeping] = useState(false);
+  // Device starts genuinely powered OFF until the user presses the dedicated Power switch
+  const [powerState, setPowerState] = useState<PowerState>('off');
+  const [powerHintNonce, setPowerHintNonce] = useState(0);
+  const powerTimerRef = useRef<number | null>(null);
   const [flashNonce, setFlashNonce] = useState(0);
-  const [bootNonce, setBootNonce] = useState(1);
+  const [bootNonce, setBootNonce] = useState(0);
   const [powerOffNonce, setPowerOffNonce] = useState(0);
+
+  const isPoweredOn = powerState === 'on';
+  const isSleeping = powerState === 'off' || powerState === 'shutting-down';
 
   // Hardware menu cursors (100% non-touch LCD control)
   const [libCursor, setLibCursor] = useState(2); // starts on first book in Gutenberg catalog
@@ -195,40 +202,52 @@ export const App: React.FC = () => {
     audioEngine.playEInkRefresh();
   }, []);
 
-  const triggerMonitorBoot = useCallback(() => {
+  const nudgePowerButton = useCallback(() => {
+    if (powerState === 'off') {
+      setPowerHintNonce((n) => n + 1);
+    }
+  }, [powerState]);
+
+  const clearPowerTimer = useCallback(() => {
+    if (powerTimerRef.current !== null) {
+      window.clearTimeout(powerTimerRef.current);
+      powerTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearPowerTimer, [clearPowerTimer]);
+
+  // Authentic handheld startup sequence: screen flash -> animated FOLIO-01 logo + jingle -> active OS
+  const startBootSequence = useCallback(() => {
+    clearPowerTimer();
+    setPowerState('booting');
     setBootNonce((n) => n + 1);
+    audioEngine.unlock(false);
+    audioEngine.configure({ isSleeping: false });
+    audioEngine.playStartup();
     telemetryService.trackBootFlash();
-  }, []);
 
-  const triggerMonitorPowerOff = useCallback(() => {
+    powerTimerRef.current = window.setTimeout(() => {
+      powerTimerRef.current = null;
+      setPowerState('on');
+      setFlashNonce((n) => n + 1);
+      audioEngine.playEInkRefresh();
+    }, 2480);
+  }, [clearPowerTimer]);
+
+  // Realistic handheld shutdown sequence: flash-off collapse to beam & center dot -> unpowered glass
+  const startShutdownSequence = useCallback(() => {
+    clearPowerTimer();
+    setPowerState('shutting-down');
     setPowerOffNonce((n) => n + 1);
-  }, []);
+    audioEngine.configure({ isSleeping: true });
+    audioEngine.playPowerOff();
 
-  // Attempt immediate startup audio on mount (works in installed PWAs), and unlock cleanly
-  // with full old-monitor flash + degauss + low-level hum on first user gesture if suspended
-  useEffect(() => {
-    if (showOwnerStats) return;
-    audioEngine.tryAutoStart();
-
-    const handleFirstGesture = (ev: Event) => {
-      if (!audioEngine.isUnlocked()) {
-        const target = ev.target as HTMLElement | null;
-        const isPowerButton = Boolean(target?.closest?.('#hw-btn-pwr'));
-        audioEngine.unlock(!isPowerButton);
-        if (!isPowerButton) {
-          triggerMonitorBoot();
-        }
-      }
-      window.removeEventListener('pointerdown', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
-    };
-    window.addEventListener('pointerdown', handleFirstGesture, true);
-    window.addEventListener('keydown', handleFirstGesture, true);
-    return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
-    };
-  }, [showOwnerStats, triggerMonitorBoot]);
+    powerTimerRef.current = window.setTimeout(() => {
+      powerTimerRef.current = null;
+      setPowerState('off');
+    }, 550);
+  }, [clearPowerTimer]);
 
   // Start anonymous batched telemetry for FOLIO-01 readers (skip while viewing Owner Stats Console)
   useEffect(() => {
@@ -665,14 +684,12 @@ export const App: React.FC = () => {
 
   // Contextual MARK hardware button
   const handleToggleMark = useCallback(() => {
-    audioEngine.unlock(false);
-    telemetryService.trackButton('mark');
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
       return;
     }
+    audioEngine.unlock(false);
+    telemetryService.trackButton('mark');
 
     // In LIB mode, MARK performs fast contextual action (Download in Gutenberg, Delete in Device/Marks)
     if (screenMode === 'lib') {
@@ -734,8 +751,8 @@ export const App: React.FC = () => {
       telemetryService.trackBookmarkDropped();
     }
   }, [
-    isSleeping,
-    triggerMonitorBoot,
+    isPoweredOn,
+    nudgePowerButton,
     screenMode,
     libTab,
     selectedCatalogBook,
@@ -896,9 +913,7 @@ export const App: React.FC = () => {
         } else if (sysCursor === 5) {
           handleUpdateSettings({ hapticsEnabled: !settings.hapticsEnabled });
         } else if (sysCursor === 6) {
-          audioEngine.unlock(false);
-          audioEngine.playStartup();
-          triggerMonitorBoot();
+          startBootSequence();
         } else {
           const station = MUSIC_STATIONS[sysCursor - 7];
           if (station) {
@@ -929,7 +944,7 @@ export const App: React.FC = () => {
       settings,
       handleUpdateSettings,
       triggerEInkFlash,
-      triggerMonitorBoot,
+      startBootSequence,
       handleRequestMotionPermission,
       openOwnerStats,
     ]
@@ -937,10 +952,8 @@ export const App: React.FC = () => {
 
   // Confirm / Activate highlighted item via physical OK or ↵
   const handleButtonA = useCallback(() => {
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
       return;
     }
 
@@ -1021,9 +1034,9 @@ export const App: React.FC = () => {
       }
     }
   }, [
-    isSleeping,
+    isPoweredOn,
+    nudgePowerButton,
     triggerEInkFlash,
-    triggerMonitorBoot,
     tutorialStep,
     advanceTutorial,
     screenMode,
@@ -1058,10 +1071,8 @@ export const App: React.FC = () => {
 
   // Back / Cancel via physical BACK or ESC
   const handleButtonB = useCallback(() => {
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
       return;
     }
 
@@ -1098,9 +1109,9 @@ export const App: React.FC = () => {
       triggerEInkFlash();
     }
   }, [
-    isSleeping,
+    isPoweredOn,
+    nudgePowerButton,
     triggerEInkFlash,
-    triggerMonitorBoot,
     tutorialStep,
     dismissTutorial,
     screenMode,
@@ -1114,10 +1125,8 @@ export const App: React.FC = () => {
   // Directional Arrows (▲ ▼ ◀ ▶) — drives all menu navigation & value adjustment
   const handleDpad = useCallback(
     (dir: 'up' | 'down' | 'left' | 'right') => {
-      if (isSleeping) {
-        setIsSleeping(false);
-        audioEngine.playStartup();
-        triggerMonitorBoot();
+      if (!isPoweredOn) {
+        nudgePowerButton();
         return;
       }
 
@@ -1203,7 +1212,8 @@ export const App: React.FC = () => {
       }
     },
     [
-      isSleeping,
+      isPoweredOn,
+      nudgePowerButton,
       triggerEInkFlash,
       tutorialStep,
       advanceTutorial,
@@ -1226,19 +1236,16 @@ export const App: React.FC = () => {
       catalogPage,
       getSysMaxIndex,
       adjustSysRow,
-      triggerMonitorBoot,
     ]
   );
 
   // PREV / NEXT paddles: pages in READ, tutorial cards in Briefing, top-level tabs in LIB & SYS
   const handlePrevPaddle = useCallback(() => {
-    telemetryService.trackButton('paddle');
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
       return;
     }
+    telemetryService.trackButton('paddle');
     if (tutorialStep !== null) {
       retreatTutorial();
       return;
@@ -1257,9 +1264,9 @@ export const App: React.FC = () => {
       triggerEInkFlash();
     }
   }, [
-    isSleeping,
+    isPoweredOn,
+    nudgePowerButton,
     triggerEInkFlash,
-    triggerMonitorBoot,
     tutorialStep,
     retreatTutorial,
     screenMode,
@@ -1270,13 +1277,11 @@ export const App: React.FC = () => {
   ]);
 
   const handleNextPaddle = useCallback(() => {
-    telemetryService.trackButton('paddle');
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
       return;
     }
+    telemetryService.trackButton('paddle');
     if (tutorialStep !== null) {
       advanceTutorial();
       return;
@@ -1295,9 +1300,9 @@ export const App: React.FC = () => {
       triggerEInkFlash();
     }
   }, [
-    isSleeping,
+    isPoweredOn,
+    nudgePowerButton,
     triggerEInkFlash,
-    triggerMonitorBoot,
     tutorialStep,
     advanceTutorial,
     screenMode,
@@ -1310,7 +1315,7 @@ export const App: React.FC = () => {
   // Horizontal Knurled Page Roller: pages in READ, tutorial cards in Briefing, cursor scroll in LIB & SYS
   const handleRollerStep = useCallback(
     (delta: number) => {
-      if (isSleeping) return;
+      if (!isPoweredOn) return;
       telemetryService.trackRollerTicks(Math.max(1, Math.abs(delta)));
       if (tutorialStep !== null) {
         if (delta > 0) advanceTutorial();
@@ -1329,7 +1334,7 @@ export const App: React.FC = () => {
       }
     },
     [
-      isSleeping,
+      isPoweredOn,
       tutorialStep,
       advanceTutorial,
       retreatTutorial,
@@ -1342,15 +1347,13 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Top Bar LIB (brown) / SYS (gray) / PWR hardware push-button toggles
+  // Top Bar LIB (brown) / SYS (gray) / dedicated PWR hardware push-button toggles
   const handleToggleLib = useCallback(() => {
-    telemetryService.trackButton('lib');
-    const wokeFromSleep = isSleeping;
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
+      return;
     }
+    telemetryService.trackButton('lib');
     if (tutorialStep !== null) {
       storageService.setTutorialSeen();
       setTutorialStep(null);
@@ -1358,24 +1361,22 @@ export const App: React.FC = () => {
     setForceTyping(false);
     setGoToPageOpen(false);
     setScreenMode((m) => {
-      const next = wokeFromSleep ? 'lib' : m === 'lib' ? 'read' : 'lib';
+      const next = m === 'lib' ? 'read' : 'lib';
       if (next === 'lib') {
         setSelectedCatalogBook(null);
         setLibCursor(libTab === 'catalog' ? 2 : 0);
       }
       return next;
     });
-    if (!wokeFromSleep) triggerEInkFlash();
-  }, [isSleeping, tutorialStep, libTab, triggerEInkFlash, triggerMonitorBoot]);
+    triggerEInkFlash();
+  }, [isPoweredOn, nudgePowerButton, tutorialStep, libTab, triggerEInkFlash]);
 
   const handleToggleSys = useCallback(() => {
-    telemetryService.trackButton('sys');
-    const wokeFromSleep = isSleeping;
-    if (isSleeping) {
-      setIsSleeping(false);
-      audioEngine.playStartup();
-      triggerMonitorBoot();
+    if (!isPoweredOn) {
+      nudgePowerButton();
+      return;
     }
+    telemetryService.trackButton('sys');
     if (tutorialStep !== null) {
       storageService.setTutorialSeen();
       setTutorialStep(null);
@@ -1383,38 +1384,30 @@ export const App: React.FC = () => {
     setForceTyping(false);
     setGoToPageOpen(false);
     setScreenMode((m) => {
-      const next = wokeFromSleep ? 'sys' : m === 'sys' ? 'read' : 'sys';
+      const next = m === 'sys' ? 'read' : 'sys';
       if (next === 'sys') setSysCursor(0);
       return next;
     });
-    if (!wokeFromSleep) triggerEInkFlash();
-  }, [isSleeping, tutorialStep, triggerEInkFlash, triggerMonitorBoot]);
+    triggerEInkFlash();
+  }, [isPoweredOn, nudgePowerButton, tutorialStep, triggerEInkFlash]);
 
   const handleTogglePower = useCallback(() => {
-    audioEngine.unlock(false);
-    setIsSleeping((prev) => {
-      const next = !prev;
-      if (next) {
-        audioEngine.playPowerOff();
-        triggerMonitorPowerOff();
-      } else {
-        audioEngine.playStartup();
-        triggerMonitorBoot();
-      }
-      return next;
-    });
-  }, [triggerMonitorBoot, triggerMonitorPowerOff]);
+    if (powerState === 'shutting-down') return;
+    if (powerState === 'off') {
+      startBootSequence();
+    } else {
+      startShutdownSequence();
+    }
+  }, [powerState, startBootSequence, startShutdownSequence]);
 
   // Unified Chicklet + Physical Keyboard Handler
   const handleHardwareKey = useCallback(
     (action: HardwareKeyAction) => {
-      telemetryService.trackButton('key');
-      if (isSleeping) {
-        setIsSleeping(false);
-        audioEngine.playStartup();
-        triggerMonitorBoot();
+      if (!isPoweredOn) {
+        nudgePowerButton();
         return;
       }
+      telemetryService.trackButton('key');
 
       if (action.type === 'arrow') {
         handleDpad(action.dir);
@@ -1490,9 +1483,9 @@ export const App: React.FC = () => {
       }
     },
     [
-      isSleeping,
+      isPoweredOn,
+      nudgePowerButton,
       triggerEInkFlash,
-      triggerMonitorBoot,
       handleDpad,
       handleButtonA,
       goToPageOpen,
@@ -1514,25 +1507,34 @@ export const App: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
+      if (!isPoweredOn) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key.startsWith('Arrow')) {
+          e.preventDefault();
+          audioEngine.playDeadSwitchClick();
+          nudgePowerButton();
+        }
+        return;
+      }
+
       if (e.key === 'Escape') {
         e.preventDefault();
         audioEngine.playModeClick();
         handleButtonB();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        audioEngine.playKeyTap('action');
+        audioEngine.playDpadStep();
         handleDpad('right');
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        audioEngine.playKeyTap('action');
+        audioEngine.playDpadStep();
         handleDpad('left');
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        audioEngine.playKeyTap('action');
+        audioEngine.playDpadStep();
         handleDpad('up');
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        audioEngine.playKeyTap('action');
+        audioEngine.playDpadStep();
         handleDpad('down');
       } else if (e.key === ' ') {
         e.preventDefault();
@@ -1540,7 +1542,7 @@ export const App: React.FC = () => {
         handleHardwareKey({ type: 'space' });
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        audioEngine.playModeClick();
+        audioEngine.playPrimaryOk();
         handleButtonA();
       } else if (e.key === 'Backspace') {
         e.preventDefault();
@@ -1554,22 +1556,23 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showOwnerStats, handleHardwareKey, handleButtonA, handleButtonB, handleDpad]);
+  }, [showOwnerStats, isPoweredOn, nudgePowerButton, handleHardwareKey, handleButtonA, handleButtonB, handleDpad]);
 
   const readPercent = Math.min(
     100,
     Math.max(1, Math.round(((currentPage + (isDualSpread ? 2 : 1)) / Math.max(1, pages.length)) * 100))
   );
 
-  const menuActive = !isSleeping && (tutorialStep !== null || screenMode !== 'read');
+  const menuActive = isPoweredOn && (tutorialStep !== null || screenMode !== 'read');
 
   // Crystal-clear contextual labels for the big paddles & giant burnt-orange primary action button
   const prevPaddleLabel =
-    tutorialStep !== null ? 'PREV' : screenMode === 'read' ? 'PREV' : 'TAB';
+    !isPoweredOn ? 'PREV' : tutorialStep !== null ? 'PREV' : screenMode === 'read' ? 'PREV' : 'TAB';
   const nextPaddleLabel =
-    tutorialStep !== null ? 'NEXT' : screenMode === 'read' ? 'NEXT' : 'TAB';
+    !isPoweredOn ? 'NEXT' : tutorialStep !== null ? 'NEXT' : screenMode === 'read' ? 'NEXT' : 'TAB';
 
   const markPaddleLabel = useMemo(() => {
+    if (!isPoweredOn) return '○ MARK';
     if (tutorialStep !== null) return 'SKIP';
     if (screenMode === 'read') return isCurrentBookmarked ? '◉ MARK' : '○ MARK';
     if (screenMode === 'lib') {
@@ -1579,7 +1582,7 @@ export const App: React.FC = () => {
       return 'OK';
     }
     return 'OK';
-  }, [tutorialStep, screenMode, isCurrentBookmarked, libTab]);
+  }, [isPoweredOn, tutorialStep, screenMode, isCurrentBookmarked, libTab]);
 
   const primaryActionLabel = useMemo(() => {
     if (tutorialStep !== null) {
@@ -1612,7 +1615,7 @@ export const App: React.FC = () => {
       if (sysTab === 'audio') {
         if (sysCursor === 2) return settings.musicEnabled ? 'STOP RADIO' : 'START RADIO';
         if (sysCursor === 3) return 'NEXT STATION ▶';
-        if (sysCursor === 6) return 'PLAY BOOT SOUND';
+        if (sysCursor === 6) return 'REPLAY STARTUP ▶';
         if (sysCursor >= 7) return 'TUNE STATION';
       }
       if (sysTab === 'hardware' && sysCursor === 1) return 'GRANT GYRO ACCESS';
@@ -1636,6 +1639,10 @@ export const App: React.FC = () => {
   ]);
 
   const handleMarkOrContextualAction = useCallback(() => {
+    if (!isPoweredOn) {
+      nudgePowerButton();
+      return;
+    }
     if (tutorialStep !== null) {
       audioEngine.playModeClick();
       dismissTutorial();
@@ -1652,7 +1659,7 @@ export const App: React.FC = () => {
       return;
     }
     handleToggleMark();
-  }, [tutorialStep, dismissTutorial, screenMode, handleButtonA, libTab, handleToggleMark]);
+  }, [isPoweredOn, nudgePowerButton, tutorialStep, dismissTutorial, screenMode, handleButtonA, libTab, handleToggleMark]);
 
   if (showOwnerStats) {
     return <OwnerStatsDashboard onExit={closeOwnerStats} />;
@@ -1679,7 +1686,8 @@ export const App: React.FC = () => {
         isLandscapeFolio={isLandscapeFolio}
         screenMode={screenMode}
         isBusy={Boolean(transferState?.active) || catalogLoading}
-        isSleeping={isSleeping}
+        powerState={powerState}
+        powerHintNonce={powerHintNonce}
         currentPage={currentPage}
         totalPages={pages.length}
         readPercent={readPercent}
@@ -1692,6 +1700,7 @@ export const App: React.FC = () => {
         markPaddleLabel={markPaddleLabel}
         forceTyping={forceTyping}
         onTypingModeChange={(typing) => {
+          if (!isPoweredOn) return;
           setForceTyping(typing);
           if (typing && screenMode === 'lib' && libTab !== 'catalog') {
             setLibTab('catalog');
@@ -1712,6 +1721,11 @@ export const App: React.FC = () => {
         onRollerStep={handleRollerStep}
         onToggleMark={handleMarkOrContextualAction}
         onOdometerClick={() => {
+          if (!isPoweredOn) {
+            audioEngine.playDeadSwitchClick();
+            nudgePowerButton();
+            return;
+          }
           audioEngine.unlock(false);
           audioEngine.playModeClick();
           setOdometerMode((m) => (m === 'percent' ? 'page' : 'percent'));
@@ -1723,7 +1737,7 @@ export const App: React.FC = () => {
           libTab={libTab}
           sysTab={sysTab}
           themeSubTab={themeSubTab}
-          isSleeping={isSleeping}
+          powerState={powerState}
           flashNonce={flashNonce}
           bootNonce={bootNonce}
           powerOffNonce={powerOffNonce}

@@ -355,6 +355,128 @@ body,
   line-height: 1;
 }
 
+/* Dedicated Tactile Hardware POWER Push Switch (Matte Gunmetal + Power Icon + Status LED) */
+.hw-push-pwr {
+  min-width: clamp(46px, 11.5vw, 58px);
+  padding: 0 clamp(7px, 1.6vw, 10px);
+  gap: 5px;
+  color: #e2dcd0;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.72);
+  background: linear-gradient(180deg, #43423f 0%, #2d2c2a 56%, #1f1e1d 100%);
+  border-color: #141312;
+  box-shadow:
+    0 4px 0 #141312,
+    0 5.5px 7px rgba(0, 0, 0, 0.5),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1.5px 2px rgba(0, 0, 0, 0.52);
+}
+
+.hw-push-pwr.is-on {
+  transform: translateY(1.5px);
+  color: #ffe2b3;
+  background: linear-gradient(180deg, #32312e 0%, #242321 65%, #1a1918 100%);
+  box-shadow:
+    0 1.5px 0 #100f0e,
+    0 2px 3px rgba(0, 0, 0, 0.52),
+    inset 0 2px 4px rgba(0, 0, 0, 0.56),
+    inset 0 -1px 0 rgba(255, 198, 128, 0.14);
+}
+
+.hw-push-pwr:active,
+.hw-push-pwr.is-pressing {
+  transform: translateY(3px);
+  filter: brightness(0.92);
+  box-shadow:
+    0 0.5px 0 #0c0b0a,
+    0 1px 1.5px rgba(0, 0, 0, 0.55),
+    inset 0 2.5px 6px rgba(0, 0, 0, 0.72);
+}
+
+/* Gentle inviting amber halo around the Power switch while device is powered OFF */
+.hw-pwr-socket.is-off-ready {
+  animation: pwr-socket-standby 2.6s ease-in-out infinite;
+}
+
+.hw-pwr-socket.is-hinting {
+  animation: pwr-socket-hint 520ms ease-out 1;
+}
+
+@keyframes pwr-socket-standby {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 2.5px 5px rgba(0, 0, 0, 0.56),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.28),
+      0 0 0 1px rgba(245, 148, 41, 0.14),
+      0 0 8px rgba(245, 148, 41, 0.18);
+  }
+  50% {
+    box-shadow:
+      inset 0 2.5px 5px rgba(0, 0, 0, 0.56),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.28),
+      0 0 0 1.5px rgba(245, 148, 41, 0.52),
+      0 0 14px rgba(245, 148, 41, 0.45);
+  }
+}
+
+@keyframes pwr-socket-hint {
+  0% {
+    box-shadow:
+      inset 0 2.5px 5px rgba(0, 0, 0, 0.56),
+      0 0 0 3px rgba(255, 162, 54, 0.95),
+      0 0 20px rgba(255, 162, 54, 0.85);
+  }
+  100% {
+    box-shadow:
+      inset 0 2.5px 5px rgba(0, 0, 0, 0.56),
+      0 0 0 1px rgba(245, 148, 41, 0.15),
+      0 0 8px rgba(245, 148, 41, 0.18);
+  }
+}
+
+.hw-push-pwr .hw-pwr-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 35% 35%, #695036 0%, #2a2015 70%, #15100a 100%);
+  box-shadow:
+    inset 0 1px 1.5px rgba(0, 0, 0, 0.8),
+    0 0.5px 0 rgba(255, 255, 255, 0.18);
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+
+.hw-push-pwr.is-off .hw-pwr-led {
+  background: radial-gradient(circle at 35% 35%, #b8742a 0%, #5a340f 65%, #241405 100%);
+  animation: pwr-standby-led 2.6s ease-in-out infinite;
+}
+
+.hw-push-pwr.is-on .hw-pwr-led {
+  background: radial-gradient(circle at 34% 34%, #fff6cf 0%, #ffa02e 50%, #c24f08 100%);
+  box-shadow:
+    0 0 8px rgba(255, 160, 46, 0.95),
+    0 0 2.5px rgba(255, 236, 178, 0.95),
+    inset 0 0.5px 1px rgba(255, 255, 255, 0.8);
+}
+
+.hw-push-pwr.is-booting .hw-pwr-led,
+.hw-push-pwr.is-busy .hw-pwr-led {
+  background: radial-gradient(circle at 34% 34%, #ffffff 0%, #ffb74a 45%, #d95d12 100%);
+  animation: pwr-pulse 0.85s ease-in-out infinite;
+}
+
+@keyframes pwr-standby-led {
+  0%,
+  100% {
+    opacity: 0.45;
+    box-shadow: 0 0 2px rgba(245, 148, 41, 0.25);
+  }
+  50% {
+    opacity: 0.95;
+    box-shadow: 0 0 7px rgba(245, 148, 41, 0.78);
+  }
+}
+
 .pwr-jewel {
   width: 10px;
   height: 10px;
@@ -380,11 +502,11 @@ body,
   0%,
   100% {
     opacity: 1;
-    box-shadow: 0 0 0 2px var(--well-bg), 0 0 12px rgba(255, 154, 42, 0.95);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 11px rgba(255, 154, 42, 0.95);
   }
   50% {
     opacity: 0.42;
-    box-shadow: 0 0 0 2px var(--well-bg), 0 0 3px rgba(245, 148, 41, 0.35);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 3px rgba(245, 148, 41, 0.35);
   }
 }
 
@@ -808,53 +930,388 @@ body,
   }
 }
 
-/* Old-monitor CRT power-off collapse to horizontal beam & center phosphor dot */
+/* ==========================================================================
+   POWERED-OFF UNLIT LCD GLASS, ANIMATED FOLIO-01 BOOT SPLASH & FLASH-OFF
+   ========================================================================== */
+
+/* Realistic unpowered matte dark handheld LCD substrate beneath mineral cover glass */
+.eink-panel.is-powered-off {
+  background:
+    radial-gradient(ellipse 95% 85% at 50% 42%, #232622 0%, #171916 58%, #0e100e 100%) !important;
+  color: rgba(186, 194, 178, 0.34) !important;
+  text-shadow: none !important;
+  box-shadow:
+    inset 0 10px 18px -1px rgba(0, 0, 0, 0.85),
+    inset 0 3px 6px rgba(0, 0, 0, 0.72),
+    inset 6px 0 12px -2px rgba(0, 0, 0, 0.45),
+    inset -6px 0 12px -2px rgba(0, 0, 0, 0.45),
+    inset 0 -4px 10px -1px rgba(0, 0, 0, 0.5) !important;
+}
+
+.eink-panel.is-powered-off .eink-paper-texture {
+  opacity: 0.22;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 3px 3px;
+  mix-blend-mode: normal;
+}
+
+.eink-panel.is-powered-off .eink-stock-fx {
+  opacity: 0 !important;
+}
+
+.odometer-window.is-powered-off .odometer-digit,
+.odometer-window.is-powered-off .odometer-unit-drum {
+  opacity: 0.22;
+  filter: saturate(0.2);
+  transition: opacity 280ms ease, filter 280ms ease;
+}
+
+/* Animated FOLIO-01 Handheld Computer Startup Splash */
+.boot-splash-stage {
+  position: relative;
+  z-index: 12;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: clamp(14px, 2.8vh, 26px) clamp(16px, 4vw, 32px);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.boot-bios-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: clamp(7.5px, 1.05vmin, 9.5px);
+  letter-spacing: 0.16em;
+  border-bottom: 1px solid var(--screen-rule);
+  padding-bottom: 6px;
+  opacity: 0;
+  animation: boot-fade-in 320ms ease-out 260ms forwards;
+}
+
+.boot-centerpiece {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 1.8vh, 16px);
+  margin: auto 0;
+}
+
+.boot-emblem {
+  width: clamp(46px, 8vh, 66px);
+  height: clamp(46px, 8vh, 66px);
+  opacity: 0;
+  transform: scale(0.76) translateY(8px);
+  animation: boot-emblem-pop 520ms cubic-bezier(0.22, 1, 0.36, 1) 280ms forwards;
+}
+
+.boot-emblem-ribbon {
+  transform-origin: top center;
+  transform: scaleY(0);
+  animation: boot-ribbon-drop 380ms cubic-bezier(0.22, 1, 0.36, 1) 760ms forwards;
+}
+
+.boot-logo-wordmark {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: clamp(28px, 6.2vmin, 48px);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  padding: 2px 4px;
+  overflow: hidden;
+}
+
+.boot-logo-char {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(-22px) scaleY(1.18);
+  animation: boot-char-drop 380ms cubic-bezier(0.18, 0.92, 0.32, 1.12) forwards;
+}
+
+/* Crisp phosphor/ink sheen sweep across FOLIO-01 right as the final jingle chord locks in */
+.boot-logo-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: -4px -20%;
+  background: linear-gradient(
+    105deg,
+    transparent 32%,
+    var(--screen-bg) 48%,
+    var(--screen-bg) 52%,
+    transparent 68%
+  );
+  opacity: 0;
+  transform: translateX(-110%);
+  animation: boot-sheen-sweep 580ms ease-out 1040ms forwards;
+}
+
+.boot-logo-rule {
+  width: clamp(140px, 42vw, 240px);
+  height: 1.5px;
+  background: var(--screen-ink);
+  transform-origin: center;
+  transform: scaleX(0);
+  opacity: 0.85;
+  animation: boot-rule-expand 440ms cubic-bezier(0.22, 1, 0.36, 1) 820ms forwards;
+}
+
+.boot-logo-subtitle {
+  font-family: var(--font-mono);
+  font-size: clamp(9px, 1.45vmin, 12px);
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  opacity: 0;
+  transform: translateY(6px);
+  animation: boot-sub-rise 420ms ease-out 960ms forwards;
+}
+
+.boot-post-footer {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0;
+  animation: boot-fade-in 320ms ease-out 420ms forwards;
+}
+
+.boot-post-track {
+  width: 100%;
+  height: 6px;
+  border: 1px solid var(--screen-ink);
+  padding: 1px;
+  background: transparent;
+}
+
+.boot-post-fill {
+  height: 100%;
+  width: 0%;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--screen-ink) 0px,
+    var(--screen-ink) 6px,
+    transparent 6px,
+    transparent 8px
+  );
+  animation: boot-post-load 1750ms steps(14, end) 520ms forwards;
+}
+
+@keyframes boot-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.82;
+  }
+}
+
+@keyframes boot-emblem-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes boot-ribbon-drop {
+  0% {
+    transform: scaleY(0);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes boot-char-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scaleY(1.18);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(2px) scaleY(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes boot-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-110%);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  75% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(115%);
+  }
+}
+
+@keyframes boot-rule-expand {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes boot-sub-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 0.86;
+    transform: translateY(0);
+  }
+}
+
+@keyframes boot-post-load {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+/* Realistic Handheld CRT/LCD Power-Off Flash, Vertical Collapse & Phosphor Dot Fade */
 .crt-poweroff-overlay {
   pointer-events: none;
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 35;
   overflow: hidden;
   border-radius: inherit;
-  background: rgba(6, 7, 6, 0.92);
-  animation: crt-off-fade 370ms ease-out forwards;
+  background: #0e100e;
+  --off-core: #ffffff;
+  --off-mid: #f4eed8;
+  --off-glow: rgba(255, 248, 224, 0.92);
+  animation: crt-off-bg-in 540ms ease-out forwards;
+}
+
+[data-screen='amber-phosphor'] .crt-poweroff-overlay {
+  --off-core: #fff6dc;
+  --off-mid: #ffb347;
+  --off-glow: rgba(255, 179, 71, 0.95);
+}
+
+[data-screen='green-phosphor'] .crt-poweroff-overlay {
+  --off-core: #ebffef;
+  --off-mid: #7cff92;
+  --off-glow: rgba(124, 255, 146, 0.95);
+}
+
+[data-screen='dmg-olive'] .crt-poweroff-overlay {
+  --off-core: #e9f5a3;
+  --off-mid: #9bbc0f;
+  --off-glow: rgba(155, 188, 15, 0.9);
+}
+
+.crt-poweroff-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--off-core);
+  opacity: 0;
+  animation: crt-off-spike 540ms ease-out forwards;
 }
 
 .crt-poweroff-beam {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 90% 80% at 50% 50%, #ffffff 0%, #f0ead4 55%, transparent 100%);
-  box-shadow: 0 0 26px 8px rgba(255, 248, 224, 0.85);
+  background: radial-gradient(
+    ellipse 96% 86% at 50% 50%,
+    var(--off-core) 0%,
+    var(--off-mid) 52%,
+    var(--off-glow) 100%
+  );
+  box-shadow:
+    0 0 28px 10px var(--off-glow),
+    0 0 64px 20px var(--off-glow);
   transform-origin: 50% 50%;
-  animation: crt-off-collapse 370ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: crt-off-collapse 540ms cubic-bezier(0.35, 0, 0.2, 1) forwards;
+}
+
+@keyframes crt-off-bg-in {
+  0% {
+    background: rgba(14, 16, 14, 0.2);
+  }
+  18% {
+    background: rgba(14, 16, 14, 0.92);
+  }
+  100% {
+    background: #0e100e;
+  }
+}
+
+@keyframes crt-off-spike {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.92;
+  }
+  24% {
+    opacity: 0.14;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 @keyframes crt-off-collapse {
   0% {
-    opacity: 0.88;
+    opacity: 0.95;
     transform: scaleX(1) scaleY(1);
   }
-  42% {
+  16% {
     opacity: 1;
-    transform: scaleX(1) scaleY(0.014);
+    transform: scaleX(1.02) scaleY(1);
   }
-  78% {
-    opacity: 0.95;
-    transform: scaleX(0.025) scaleY(0.012);
+  44% {
+    opacity: 1;
+    transform: scaleX(1.01) scaleY(0.015);
+  }
+  74% {
+    opacity: 0.98;
+    transform: scaleX(0.022) scaleY(0.014);
+  }
+  90% {
+    opacity: 0.72;
+    transform: scaleX(0.014) scaleY(0.012);
   }
   100% {
     opacity: 0;
-    transform: scaleX(0.005) scaleY(0.005);
-  }
-}
-
-@keyframes crt-off-fade {
-  0%,
-  72% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
+    transform: scaleX(0.002) scaleY(0.002);
   }
 }
 

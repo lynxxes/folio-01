@@ -1,4 +1,5 @@
 export type BookSource = 'starter' | 'gutenberg-stream' | 'gutenberg-download' | 'epub';
+export type PowerState = 'off' | 'booting' | 'on' | 'shutting-down';
 
 export interface BookChapter {
   title: string;
