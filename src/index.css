@@ -4,6 +4,8 @@
   --light-x: 34%;
   --light-y: 22%;
   --font-serif: 'Crimson Pro', 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-reading: 'Crimson Pro', 'Iowan Old Style', Georgia, serif;
+  --font-reading-tracking: 0em;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
   --font-hw: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
 
@@ -806,6 +808,14 @@ body,
   box-shadow:
     -8px 0 14px -4px rgba(0, 0, 0, 0.14),
     8px 0 14px -4px rgba(0, 0, 0, 0.14);
+}
+
+/* Crisp bitmap/terminal edge rendering for retro 80s CRT & 8-bit pixel reading fonts */
+[data-font-kind='pixel'] .reading-prose {
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  font-smooth: never;
+  text-rendering: optimizeSpeed;
 }
 
 /* ==========================================================================

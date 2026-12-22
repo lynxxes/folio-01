@@ -8,6 +8,8 @@ export interface PaginationMetrics {
   fontSize: number;
   lineHeight: number;
   fontFamily: string;
+  /** Optional extra tracking in px per character for pixel/terminal fonts */
+  letterSpacingPx?: number;
 }
 
 let measureCtx: CanvasRenderingContext2D | null = null;
@@ -30,13 +32,16 @@ function wrapParagraph(
   maxWidth: number,
   firstLineIndent: number,
   ctx: CanvasRenderingContext2D | null,
-  avgCharWidth: number
+  avgCharWidth: number,
+  letterSpacingPx: number
 ): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
 
-  const measure = (s: string) =>
-    ctx ? ctx.measureText(s).width : s.length * avgCharWidth;
+  const measure = (s: string) => {
+    const base = ctx ? ctx.measureText(s).width : s.length * avgCharWidth;
+    return base + Math.max(0, s.length - 1) * letterSpacingPx;
+  };
 
   const lines: string[] = [];
   let currentLine = '';
@@ -71,20 +76,27 @@ export function paginateBook(book: Book, metrics: PaginationMetrics): {
   pages: PageContent[];
   totalChars: number;
 } {
-  const { columnWidth, columnHeight, fontSize, lineHeight, fontFamily } = metrics;
-  const safeWidth = Math.max(160, columnWidth - 4); // tiny safety buffer for subpixel kerning
+  const {
+    columnWidth,
+    columnHeight,
+    fontSize,
+    lineHeight,
+    fontFamily,
+    letterSpacingPx = 0,
+  } = metrics;
+  const safeWidth = Math.max(160, columnWidth - 8); // safety buffer for subpixel kerning & wide glyphs
   const linePx = fontSize * lineHeight;
   const paragraphGap = Math.round(fontSize * 0.42);
   const headingHeight = Math.round(fontSize * 1.45 + fontSize * 1.15);
   const firstLineIndent = Math.round(fontSize * 1.15);
   // Reserve slight bottom breathing room so descenders never clip
-  const usableHeight = Math.max(linePx * 3, columnHeight - 8);
+  const usableHeight = Math.max(linePx * 3, columnHeight - 10);
 
   const ctx = getMeasureContext();
   if (ctx) {
     ctx.font = `400 ${fontSize}px ${fontFamily}`;
   }
-  const avgCharWidth = fontSize * 0.48;
+  const avgCharWidth = fontSize * 0.52;
 
   const pages: PageContent[] = [];
   let charCursor = 0;
@@ -122,13 +134,17 @@ export function paginateBook(book: Book, metrics: PaginationMetrics): {
     activeChapterTitle = chapter.title;
     pageStartOffset = charCursor;
 
-    // Add chapter heading block
+    // Add chapter heading block measured with the active font
     const headingText = chapter.title;
-    const headingLines = Math.max(
-      1,
-      Math.ceil((headingText.length * fontSize * 0.62) / safeWidth)
-    );
-    const totalHeadingPx = headingHeight + (headingLines - 1) * (fontSize * 1.25);
+    let headingMeasuredW = headingText.length * fontSize * 0.68;
+    if (ctx) {
+      ctx.font = `700 ${Math.round(fontSize * 1.12)}px ${fontFamily}`;
+      headingMeasuredW =
+        ctx.measureText(headingText).width + Math.max(0, headingText.length - 1) * letterSpacingPx;
+      ctx.font = `400 ${fontSize}px ${fontFamily}`;
+    }
+    const headingLines = Math.max(1, Math.ceil(headingMeasuredW / safeWidth));
+    const totalHeadingPx = headingHeight + (headingLines - 1) * (fontSize * 1.35);
 
     currentBlocks.push({
       type: 'chapter-heading',
@@ -146,7 +162,8 @@ export function paginateBook(book: Book, metrics: PaginationMetrics): {
         safeWidth,
         isFirstParaInChapter ? 0 : firstLineIndent,
         ctx,
-        avgCharWidth
+        avgCharWidth,
+        letterSpacingPx
       );
 
       if (lines.length === 0) continue;

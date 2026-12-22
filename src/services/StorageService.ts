@@ -19,6 +19,7 @@ const BOOKS_STORE = 'books';
 export const DEFAULT_SETTINGS: FolioSettings = {
   chassisTheme: 'stone-cream',
   screenTheme: 'eink-paper',
+  readingFont: 'crimson-pro',
   fontSize: 17,
   lineHeight: 1.56,
   marginLevel: 'normal',

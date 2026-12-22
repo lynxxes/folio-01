@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CHASSIS_THEMES,
+  getReadingFont,
+  getScreenTheme,
+  READING_FONTS,
+  ReadingFont,
   SCREEN_THEMES,
   THEME_PRESETS,
 } from '../services/ThemeEngine';
@@ -18,7 +22,7 @@ import {
   SysTab,
 } from '../types/folio';
 
-export type ThemeSubTab = 'presets' | 'chassis' | 'screen';
+export type ThemeSubTab = 'presets' | 'fonts' | 'chassis' | 'screen';
 
 interface EInkScreenProps {
   mode: ScreenMode;
@@ -80,7 +84,8 @@ const PageColumn: React.FC<{
   fontSize: number;
   lineHeight: number;
   contrast: FolioSettings['contrast'];
-}> = ({ page, fontSize, lineHeight, contrast }) => {
+  readingFont: ReadingFont;
+}> = ({ page, fontSize, lineHeight, contrast, readingFont }) => {
   if (!page) {
     return (
       <div className="flex-1 min-w-0 flex items-center justify-center opacity-35 font-mono text-[10px] tracking-[0.2em]">
@@ -90,15 +95,17 @@ const PageColumn: React.FC<{
   }
 
   const contrastOpacity = contrast === 'soft' ? 0.84 : contrast === 'crisp' ? 1 : 0.94;
-  const fontWeight = contrast === 'crisp' ? 500 : 400;
+  const fontWeight = contrast === 'crisp' && !readingFont.isPixel ? 500 : 400;
+  const effectiveSize = Math.round(fontSize * readingFont.sizeScale);
 
   return (
     <div
-      className="flex-1 min-w-0 h-full overflow-hidden flex flex-col justify-start"
+      className="reading-prose flex-1 min-w-0 h-full overflow-hidden flex flex-col justify-start"
       style={{
-        fontFamily: 'var(--font-serif)',
-        fontSize: `${fontSize}px`,
+        fontFamily: readingFont.cssFamily,
+        fontSize: `${effectiveSize}px`,
         lineHeight,
+        letterSpacing: readingFont.letterSpacing,
         opacity: contrastOpacity,
         fontWeight,
       }}
@@ -109,14 +116,14 @@ const PageColumn: React.FC<{
             <div
               key={idx}
               style={{
-                marginTop: `${Math.round(fontSize * 0.25)}px`,
-                marginBottom: `${Math.round(fontSize * 0.65)}px`,
-                paddingBottom: `${Math.round(fontSize * 0.25)}px`,
+                marginTop: `${Math.round(effectiveSize * 0.25)}px`,
+                marginBottom: `${Math.round(effectiveSize * 0.65)}px`,
+                paddingBottom: `${Math.round(effectiveSize * 0.25)}px`,
                 borderBottom: '1px solid var(--screen-rule)',
-                fontSize: `${Math.round(fontSize * 1.12)}px`,
+                fontSize: `${Math.round(effectiveSize * 1.12)}px`,
                 lineHeight: 1.25,
                 fontWeight: 700,
-                letterSpacing: '0.02em',
+                letterSpacing: readingFont.isPixel ? '0.04em' : '0.02em',
               }}
             >
               {block.text}
@@ -127,10 +134,10 @@ const PageColumn: React.FC<{
         return (
           <p
             key={idx}
-            className="m-0 text-justify hyphens-auto"
+            className={readingFont.disableJustify ? 'm-0 text-left' : 'm-0 text-justify hyphens-auto'}
             style={{
-              textIndent: block.isFirstOfParagraph ? `${Math.round(fontSize * 1.15)}px` : '0px',
-              marginBottom: `${Math.round(fontSize * 0.42)}px`,
+              textIndent: block.isFirstOfParagraph ? `${Math.round(effectiveSize * 1.15)}px` : '0px',
+              marginBottom: `${Math.round(effectiveSize * 0.42)}px`,
             }}
           >
             {block.text}
@@ -148,7 +155,8 @@ const RetroRow: React.FC<{
   sublabel?: string;
   rightText?: string;
   swatch?: React.ReactNode;
-}> = ({ selected, label, sublabel, rightText, swatch }) => {
+  labelFontFamily?: string;
+}> = ({ selected, label, sublabel, rightText, swatch, labelFontFamily }) => {
   const rowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -170,7 +178,12 @@ const RetroRow: React.FC<{
         <span className="text-[10px] font-bold w-2.5 shrink-0">{selected ? '▶' : ' '}</span>
         {swatch}
         <div className="min-w-0 flex-1">
-          <div className="font-bold truncate text-[10.5px] leading-tight">{label}</div>
+          <div
+            className="font-bold truncate text-[10.5px] leading-tight"
+            style={labelFontFamily ? { fontFamily: labelFontFamily, fontSize: '12px' } : undefined}
+          >
+            {label}
+          </div>
           {sublabel && <div className="text-[8.5px] opacity-75 truncate mt-0.5">{sublabel}</div>}
         </div>
       </div>
@@ -285,6 +298,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
   const formattedPct = clampedPct >= 100 ? '100%' : `${clampedPct.toFixed(1)}%`;
 
   const totalDeviceBytes = deviceBooks.reduce((acc, b) => acc + (b.byteSize || 0), 0);
+  const activeReadingFont = getReadingFont(settings.readingFont);
 
   return (
     <div
@@ -570,6 +584,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     fontSize={settings.fontSize}
                     lineHeight={settings.lineHeight}
                     contrast={settings.contrast}
+                    readingFont={activeReadingFont}
                   />
                   {isDualSpread && (
                     <>
@@ -579,6 +594,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                         fontSize={settings.fontSize}
                         lineHeight={settings.lineHeight}
                         contrast={settings.contrast}
+                        readingFont={activeReadingFont}
                       />
                     </>
                   )}
@@ -984,41 +1000,48 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto lcd-noscrollbar p-2.5 flex flex-col gap-1.5">
-                {/* SYS > DISPLAY (6 rows) */}
+                {/* SYS > DISPLAY (7 rows) */}
                 {sysTab === 'display' && (
                   <>
                     <RetroRow
                       selected={sysCursor === 0}
-                      label="FONT SIZE"
-                      sublabel="Serif reading point scale"
-                      rightText={`◀ ${settings.fontSize}PX ▶`}
+                      label="READING FONT"
+                      sublabel={`${activeReadingFont.category} · ${activeReadingFont.tagline}`}
+                      rightText={`◀ ${activeReadingFont.shortName} ▶`}
+                      labelFontFamily={activeReadingFont.cssFamily}
                     />
                     <RetroRow
                       selected={sysCursor === 1}
+                      label="FONT SIZE"
+                      sublabel="Reading point scale"
+                      rightText={`◀ ${settings.fontSize}PX ▶`}
+                    />
+                    <RetroRow
+                      selected={sysCursor === 2}
                       label="LINE HEIGHT"
                       sublabel="Vertical leading rhythm"
                       rightText={`◀ ${settings.lineHeight.toFixed(2)} ▶`}
                     />
                     <RetroRow
-                      selected={sysCursor === 2}
+                      selected={sysCursor === 3}
                       label="PAGE MARGINS"
                       sublabel="Inner display margin"
                       rightText={`◀ ${settings.marginLevel.toUpperCase()} ▶`}
                     />
                     <RetroRow
-                      selected={sysCursor === 3}
+                      selected={sysCursor === 4}
                       label="INK CONTRAST"
                       sublabel="Optical pigment density"
                       rightText={`◀ ${settings.contrast.toUpperCase()} ▶`}
                     />
                     <RetroRow
-                      selected={sysCursor === 4}
+                      selected={sysCursor === 5}
                       label="FOLIO SPREAD"
                       sublabel="Auto two-page in landscape"
                       rightText={`◀ ${settings.spreadMode.toUpperCase()} ▶`}
                     />
                     <RetroRow
-                      selected={sysCursor === 5}
+                      selected={sysCursor === 6}
                       label="E-INK FLASH REFRESH"
                       sublabel="Brief contrast pulse on turn"
                       rightText={settings.einkFlash ? 'ON' : 'OFF'}
@@ -1026,27 +1049,28 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                   </>
                 )}
 
-                {/* SYS > THEMES */}
+                {/* SYS > THEMES (15 Presets + 15 Unique Fonts + 7 Chassis + 9 Screens) */}
                 {sysTab === 'themes' && (
                   <>
-                    <div className="shrink-0 grid grid-cols-3 border border-[var(--screen-ink)] text-[8.5px] mb-0.5">
+                    <div className="shrink-0 grid grid-cols-4 border border-[var(--screen-ink)] text-[7.5px] sm:text-[8.5px] mb-0.5">
                       {(
                         [
-                          ['presets', `PRESETS (${THEME_PRESETS.length})`],
-                          ['chassis', `CHASSIS (${CHASSIS_THEMES.length})`],
-                          ['screen', `SCREEN (${SCREEN_THEMES.length})`],
+                          ['presets', `THEMES(${THEME_PRESETS.length})`],
+                          ['fonts', `FONTS(${READING_FONTS.length})`],
+                          ['chassis', `SHELL(${CHASSIS_THEMES.length})`],
+                          ['screen', `LCD(${SCREEN_THEMES.length})`],
                         ] as const
                       ).map(([sub, label]) => (
                         <div
                           key={sub}
                           id={`theme-sub-${sub}`}
-                          className={`text-center py-1 border-r last:border-r-0 border-[var(--screen-ink)] ${
+                          className={`text-center py-1 border-r last:border-r-0 border-[var(--screen-ink)] whitespace-nowrap ${
                             themeSubTab === sub
                               ? 'bg-[var(--screen-sel-bg)] text-[var(--screen-sel-ink)] font-bold'
                               : 'bg-transparent text-inherit opacity-75'
                           }`}
                         >
-                          {themeSubTab === sub ? `◀ ${label} ▶` : label}
+                          {themeSubTab === sub ? `◀${label}▶` : label}
                         </div>
                       ))}
                     </div>
@@ -1054,7 +1078,11 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     {themeSubTab === 'presets' &&
                       THEME_PRESETS.map((p, idx) => {
                         const active =
-                          settings.chassisTheme === p.chassis && settings.screenTheme === p.screen;
+                          settings.chassisTheme === p.chassis &&
+                          settings.screenTheme === p.screen &&
+                          settings.readingFont === p.font;
+                        const screenStock = getScreenTheme(p.screen);
+                        const pairedFont = getReadingFont(p.font);
                         return (
                           <RetroRow
                             key={p.id}
@@ -1062,6 +1090,41 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                             label={p.name}
                             sublabel={p.tagline}
                             rightText={active ? 'ACTIVE' : sysCursor === idx ? 'OK APPLY' : 'FIT'}
+                            swatch={
+                              <span
+                                className="w-5 h-4 border border-current shrink-0 flex items-center justify-center text-[9px] font-bold leading-none"
+                                style={{
+                                  backgroundColor: screenStock.vars['--screen-bg'],
+                                  color: screenStock.vars['--screen-ink'],
+                                  fontFamily: pairedFont.cssFamily,
+                                }}
+                              >
+                                Aa
+                              </span>
+                            }
+                          />
+                        );
+                      })}
+
+                    {themeSubTab === 'fonts' &&
+                      READING_FONTS.map((f, idx) => {
+                        const active = settings.readingFont === f.id;
+                        return (
+                          <RetroRow
+                            key={f.id}
+                            selected={sysCursor === idx}
+                            label={f.name}
+                            sublabel={`${f.category} · ${f.tagline}`}
+                            labelFontFamily={f.cssFamily}
+                            rightText={active ? 'ACTIVE' : sysCursor === idx ? 'OK SET' : f.category}
+                            swatch={
+                              <span
+                                className="w-5 h-4 border border-current shrink-0 flex items-center justify-center text-[10px] font-bold leading-none"
+                                style={{ fontFamily: f.cssFamily }}
+                              >
+                                Aa
+                              </span>
+                            }
                           />
                         );
                       })}
@@ -1196,6 +1259,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       <div>BOOKMARKS SAVED: {bookmarks.length}</div>
                       <div>CHASSIS SHELL: {settings.chassisTheme.toUpperCase()}</div>
                       <div>OPTICAL LCD: {settings.screenTheme.toUpperCase()}</div>
+                      <div>TYPEFACE: {activeReadingFont.name.toUpperCase()}</div>
                       <div>AUDIO SESSION: PLAYBACK (WORKS ON SILENT)</div>
                     </div>
                   </>

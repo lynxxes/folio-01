@@ -1,4 +1,4 @@
-import { ChassisThemeId, ScreenThemeId } from '../types/folio';
+import { ChassisThemeId, ReadingFontId, ScreenThemeId } from '../types/folio';
 
 export interface ChassisTheme {
   id: ChassisThemeId;
@@ -22,12 +22,30 @@ export interface ScreenTheme {
   isDark?: boolean;
 }
 
+export interface ReadingFont {
+  id: ReadingFontId;
+  name: string;
+  shortName: string;
+  category: 'SERIF' | 'PIXEL' | 'TERMINAL' | 'TYPEWRITER' | 'MONO' | 'SANS';
+  tagline: string;
+  cssFamily: string;
+  /** Font family string for document.fonts.load() */
+  loadFamily: string;
+  /** Optical size multiplier relative to user fontSize so pixel/mono/serif match visual readability */
+  sizeScale: number;
+  letterSpacing: string;
+  isPixel?: boolean;
+  isMono?: boolean;
+  disableJustify?: boolean;
+}
+
 export interface ThemePreset {
   id: string;
   name: string;
   tagline: string;
   chassis: ChassisThemeId;
   screen: ScreenThemeId;
+  font: ReadingFontId;
 }
 
 export const CHASSIS_THEMES: ChassisTheme[] = [
@@ -531,90 +549,315 @@ export const SCREEN_THEMES: ScreenTheme[] = [
   },
 ];
 
+export const READING_FONTS: ReadingFont[] = [
+  {
+    id: 'crimson-pro',
+    name: 'Crimson Pro',
+    shortName: 'CRIMSON',
+    category: 'SERIF',
+    tagline: 'Original classic book serif',
+    cssFamily: "'Crimson Pro', 'Iowan Old Style', Georgia, serif",
+    loadFamily: "'Crimson Pro'",
+    sizeScale: 1.0,
+    letterSpacing: '0em',
+  },
+  {
+    id: 'vt323',
+    name: 'VT323 Pixel CRT',
+    shortName: 'VT323',
+    category: 'PIXEL',
+    tagline: '1980s glowing CRT terminal pixel font',
+    cssFamily: "'VT323', ui-monospace, monospace",
+    loadFamily: "'VT323'",
+    sizeScale: 1.24,
+    letterSpacing: '0.03em',
+    isPixel: true,
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'special-elite',
+    name: 'Special Elite',
+    shortName: 'TYPEWRT',
+    category: 'TYPEWRITER',
+    tagline: 'Tactical distressed field typewriter',
+    cssFamily: "'Special Elite', 'Courier New', monospace",
+    loadFamily: "'Special Elite'",
+    sizeScale: 0.9,
+    letterSpacing: '0.01em',
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'eb-garamond',
+    name: 'EB Garamond',
+    shortName: 'GARAMND',
+    category: 'SERIF',
+    tagline: 'Renaissance museum print serif',
+    cssFamily: "'EB Garamond', Georgia, serif",
+    loadFamily: "'EB Garamond'",
+    sizeScale: 1.04,
+    letterSpacing: '0em',
+  },
+  {
+    id: 'ibm-plex-mono',
+    name: 'IBM Plex Mono',
+    shortName: 'PLEX-M',
+    category: 'MONO',
+    tagline: 'Archival engineering blueprint mono',
+    cssFamily: "'IBM Plex Mono', ui-monospace, monospace",
+    loadFamily: "'IBM Plex Mono'",
+    sizeScale: 0.84,
+    letterSpacing: '-0.01em',
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'silkscreen',
+    name: 'Silkscreen 8-Bit',
+    shortName: '8-BIT',
+    category: 'PIXEL',
+    tagline: '1989 handheld dot-matrix LCD pixel',
+    cssFamily: "'Silkscreen', ui-monospace, monospace",
+    loadFamily: "'Silkscreen'",
+    sizeScale: 0.76,
+    letterSpacing: '0.02em',
+    isPixel: true,
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'lora',
+    name: 'Lora Nocturne',
+    shortName: 'LORA',
+    category: 'SERIF',
+    tagline: 'Warm brushed literary night serif',
+    cssFamily: "'Lora', Georgia, serif",
+    loadFamily: "'Lora'",
+    sizeScale: 0.94,
+    letterSpacing: '0em',
+  },
+  {
+    id: 'share-tech-mono',
+    name: 'Share Tech CRT',
+    shortName: 'TECHCRT',
+    category: 'TERMINAL',
+    tagline: '80s Unix mainframe & oscilloscope screen',
+    cssFamily: "'Share Tech Mono', ui-monospace, monospace",
+    loadFamily: "'Share Tech Mono'",
+    sizeScale: 0.94,
+    letterSpacing: '0.02em',
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'space-grotesk',
+    name: 'Space Grotesk',
+    shortName: 'SWISS',
+    category: 'SANS',
+    tagline: 'Clean Braun / Swiss industrial sans',
+    cssFamily: "'Space Grotesk', -apple-system, sans-serif",
+    loadFamily: "'Space Grotesk'",
+    sizeScale: 0.92,
+    letterSpacing: '-0.005em',
+  },
+  {
+    id: 'jetbrains-mono',
+    name: 'JetBrains HUD',
+    shortName: 'HUD-M',
+    category: 'TERMINAL',
+    tagline: 'Avionics cockpit instrumentation mono',
+    cssFamily: "'JetBrains Mono', ui-monospace, monospace",
+    loadFamily: "'JetBrains Mono'",
+    sizeScale: 0.82,
+    letterSpacing: '-0.01em',
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'pixelify-sans',
+    name: 'Pixelify 90s',
+    shortName: 'PIX-90S',
+    category: 'PIXEL',
+    tagline: 'Crisp 90s translucent bitmap pixel',
+    cssFamily: "'Pixelify Sans', ui-monospace, monospace",
+    loadFamily: "'Pixelify Sans'",
+    sizeScale: 0.98,
+    letterSpacing: '0.02em',
+    isPixel: true,
+    disableJustify: true,
+  },
+  {
+    id: 'courier-prime',
+    name: 'Courier Prime',
+    shortName: 'COURIER',
+    category: 'TYPEWRITER',
+    tagline: 'Declassified dossier screenplay mono',
+    cssFamily: "'Courier Prime', 'Courier New', monospace",
+    loadFamily: "'Courier Prime'",
+    sizeScale: 0.88,
+    letterSpacing: '0em',
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'libre-baskerville',
+    name: 'Libre Baskerville',
+    shortName: 'BASKRVL',
+    category: 'SERIF',
+    tagline: '18th-century folio bookplate serif',
+    cssFamily: "'Libre Baskerville', Georgia, serif",
+    loadFamily: "'Libre Baskerville'",
+    sizeScale: 0.88,
+    letterSpacing: '0em',
+  },
+  {
+    id: 'dotgothic16',
+    name: 'DotGothic 16px',
+    shortName: 'DOT-16',
+    category: 'PIXEL',
+    tagline: '16×16 retro dot-matrix terminal bitmap',
+    cssFamily: "'DotGothic16', ui-monospace, monospace",
+    loadFamily: "'DotGothic16'",
+    sizeScale: 0.94,
+    letterSpacing: '0.03em',
+    isPixel: true,
+    isMono: true,
+    disableJustify: true,
+  },
+  {
+    id: 'bitter',
+    name: 'Bitter Slab',
+    shortName: 'BITTER',
+    category: 'SERIF',
+    tagline: 'Architectural monograph slab serif',
+    cssFamily: "'Bitter', Georgia, serif",
+    loadFamily: "'Bitter'",
+    sizeScale: 0.9,
+    letterSpacing: '0em',
+  },
+];
+
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'atelier-original',
     name: '01 · FOLIO ORIGINAL',
-    tagline: 'Stone Cream + E-Ink Paper',
+    tagline: 'Stone Cream · Paper · Crimson Pro',
     chassis: 'stone-cream',
     screen: 'eink-paper',
+    font: 'crimson-pro',
   },
   {
     id: 'anvil-amber',
     name: '02 · ANVIL TERMINAL',
-    tagline: 'Anvil Black + Amber Phosphor',
+    tagline: 'Anvil Black · Amber CRT · VT323 Pixel',
     chassis: 'anvil-black',
     screen: 'amber-phosphor',
+    font: 'vt323',
   },
   {
     id: 'field-manual',
     name: '03 · FIELD MANUAL',
-    tagline: 'Olive Field + Aged Vellum',
+    tagline: 'Olive Field · Vellum · Special Elite',
     chassis: 'olive-field',
     screen: 'aged-vellum',
+    font: 'special-elite',
   },
   {
     id: 'heritage-library',
     name: '04 · HERITAGE BRASS',
-    tagline: 'Brushed Brass + Warm Parchment',
+    tagline: 'Brushed Brass · Parchment · EB Garamond',
     chassis: 'brushed-brass',
     screen: 'warm-parchment',
+    font: 'eb-garamond',
   },
   {
     id: 'titanium-slate',
     name: '05 · ARCHIVE SLATE',
-    tagline: 'Graphite Slate + Slate Blue',
+    tagline: 'Graphite Slate · Slate Blue · Plex Mono',
     chassis: 'graphite-slate',
     screen: 'slate-blue',
+    font: 'ibm-plex-mono',
   },
   {
     id: 'atomic-dmg',
     name: '06 · POCKET 1989',
-    tagline: 'Atomic Translucent + DMG Olive',
+    tagline: 'Atomic Clear · DMG Olive · Silkscreen 8-Bit',
     chassis: 'atomic-translucent',
     screen: 'dmg-olive',
+    font: 'silkscreen',
   },
   {
     id: 'nocturne-anvil',
     name: '07 · NIGHT WATCH',
-    tagline: 'Anvil Black + Night Obsidian',
+    tagline: 'Anvil Black · Obsidian · Lora Serif',
     chassis: 'anvil-black',
     screen: 'night-obsidian',
+    font: 'lora',
   },
   {
     id: 'phosphor-lab',
     name: '08 · PHOSPHOR LAB',
-    tagline: 'Graphite Slate + Green Phosphor',
+    tagline: 'Graphite Slate · Green CRT · Share Tech',
     chassis: 'graphite-slate',
     screen: 'green-phosphor',
+    font: 'share-tech-mono',
   },
   {
     id: 'dieter-braun',
     name: '09 · DIETER STUDIO',
-    tagline: 'Dieter Lab + E-Ink Paper',
+    tagline: 'Dieter Lab · Paper · Space Grotesk',
     chassis: 'braun-ivory',
     screen: 'eink-paper',
+    font: 'space-grotesk',
   },
   {
     id: 'cockpit-red',
-    name: '10 · ASTROLOGY DECK',
-    tagline: 'Anvil Black + Crimson Night',
+    name: '10 · COCKPIT RED',
+    tagline: 'Anvil Black · Crimson · JetBrains HUD',
     chassis: 'anvil-black',
     screen: 'crimson-night',
+    font: 'jetbrains-mono',
   },
   {
     id: 'atomic-amber',
     name: '11 · TRANSLUCENT CRT',
-    tagline: 'Atomic Translucent + Amber Phosphor',
+    tagline: 'Atomic Clear · Amber CRT · Pixelify 90s',
     chassis: 'atomic-translucent',
     screen: 'amber-phosphor',
+    font: 'pixelify-sans',
   },
   {
     id: 'olive-obsidian',
     name: '12 · RECON NIGHT',
-    tagline: 'Olive Field + Night Obsidian',
+    tagline: 'Olive Field · Obsidian · Courier Prime',
     chassis: 'olive-field',
     screen: 'night-obsidian',
+    font: 'courier-prime',
+  },
+  {
+    id: 'manuscript-abbey',
+    name: '13 · MANUSCRIPT ABBEY',
+    tagline: 'Brushed Brass · Vellum · Baskerville',
+    chassis: 'brushed-brass',
+    screen: 'aged-vellum',
+    font: 'libre-baskerville',
+  },
+  {
+    id: 'matrix-dot-crt',
+    name: '14 · MATRIX DOT-CRT',
+    tagline: 'Atomic Clear · Green CRT · DotGothic 16',
+    chassis: 'atomic-translucent',
+    screen: 'green-phosphor',
+    font: 'dotgothic16',
+  },
+  {
+    id: 'drafting-room',
+    name: '15 · DRAFTING ROOM',
+    tagline: 'Dieter Lab · Slate Blue · Bitter Slab',
+    chassis: 'braun-ivory',
+    screen: 'slate-blue',
+    font: 'bitter',
   },
 ];
 
@@ -626,9 +869,18 @@ export function getScreenTheme(id: ScreenThemeId): ScreenTheme {
   return SCREEN_THEMES.find((t) => t.id === id) ?? SCREEN_THEMES[0];
 }
 
-export function applyThemesToDocument(chassisId: ChassisThemeId, screenId: ScreenThemeId): void {
+export function getReadingFont(id: ReadingFontId): ReadingFont {
+  return READING_FONTS.find((f) => f.id === id) ?? READING_FONTS[0];
+}
+
+export function applyThemesToDocument(
+  chassisId: ChassisThemeId,
+  screenId: ScreenThemeId,
+  fontId: ReadingFontId
+): void {
   const chassis = getChassisTheme(chassisId);
   const screen = getScreenTheme(screenId);
+  const font = getReadingFont(fontId);
   const root = document.documentElement;
 
   for (const [key, val] of Object.entries(chassis.vars)) {
@@ -638,8 +890,13 @@ export function applyThemesToDocument(chassisId: ChassisThemeId, screenId: Scree
     root.style.setProperty(key, val);
   }
 
+  root.style.setProperty('--font-reading', font.cssFamily);
+  root.style.setProperty('--font-reading-tracking', font.letterSpacing);
+
   root.dataset.chassis = chassis.id;
   root.dataset.screen = screen.id;
+  root.dataset.font = font.id;
+  root.dataset.fontKind = font.isPixel ? 'pixel' : font.isMono ? 'mono' : 'editorial';
 
   const metaTheme = document.getElementById('meta-theme-color');
   if (metaTheme) {

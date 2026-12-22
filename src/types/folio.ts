@@ -88,12 +88,30 @@ export type ScreenThemeId =
   | 'slate-blue'
   | 'crimson-night';
 
+export type ReadingFontId =
+  | 'crimson-pro'
+  | 'vt323'
+  | 'special-elite'
+  | 'eb-garamond'
+  | 'ibm-plex-mono'
+  | 'silkscreen'
+  | 'lora'
+  | 'share-tech-mono'
+  | 'space-grotesk'
+  | 'jetbrains-mono'
+  | 'pixelify-sans'
+  | 'courier-prime'
+  | 'libre-baskerville'
+  | 'dotgothic16'
+  | 'bitter';
+
 export type AudioLevel = 'off' | 'low' | 'med' | 'high';
 export type MusicPreset = 'lofi-pad' | 'tape-rain' | 'warm-drone';
 
 export interface FolioSettings {
   chassisTheme: ChassisThemeId;
   screenTheme: ScreenThemeId;
+  readingFont: ReadingFontId;
   fontSize: number; // 14..24 px
   lineHeight: number; // 1.35..1.85
   marginLevel: 'tight' | 'normal' | 'wide';

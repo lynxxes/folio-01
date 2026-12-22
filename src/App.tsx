@@ -17,6 +17,8 @@ import { formatBytes, storageService } from './services/StorageService';
 import {
   applyThemesToDocument,
   CHASSIS_THEMES,
+  getReadingFont,
+  READING_FONTS,
   SCREEN_THEMES,
   THEME_PRESETS,
 } from './services/ThemeEngine';
@@ -29,6 +31,7 @@ import {
   LibTab,
   MusicPreset,
   PageContent,
+  ReadingFontId,
   ScreenMode,
   StoredBookMeta,
   SysTab,
@@ -36,7 +39,8 @@ import {
 
 const LIB_TABS: LibTab[] = ['catalog', 'on-device', 'starter', 'bookmarks', 'import'];
 const SYS_TABS: SysTab[] = ['display', 'themes', 'audio', 'hardware'];
-const THEME_SUB_TABS: ThemeSubTab[] = ['presets', 'chassis', 'screen'];
+const THEME_SUB_TABS: ThemeSubTab[] = ['presets', 'fonts', 'chassis', 'screen'];
+const READING_FONT_IDS: ReadingFontId[] = READING_FONTS.map((f) => f.id);
 
 const MARGIN_LEVELS: FolioSettings['marginLevel'][] = ['tight', 'normal', 'wide'];
 const CONTRAST_LEVELS: FolioSettings['contrast'][] = ['soft', 'normal', 'crisp'];
@@ -173,9 +177,15 @@ export const App: React.FC = () => {
     };
   }, [triggerMonitorBoot]);
 
-  // Apply Chassis & Screen themes + sync AudioEngine config
+  const activeReadingFont = useMemo(
+    () => getReadingFont(settings.readingFont),
+    [settings.readingFont]
+  );
+  const [fontReadyNonce, setFontReadyNonce] = useState(0);
+
+  // Apply Chassis, Screen & Reading Font themes + sync AudioEngine config
   useEffect(() => {
-    applyThemesToDocument(settings.chassisTheme, settings.screenTheme);
+    applyThemesToDocument(settings.chassisTheme, settings.screenTheme, settings.readingFont);
     storageService.saveSettings(settings);
     audioEngine.configure({
       soundEnabled: settings.soundEnabled,
@@ -188,6 +198,22 @@ export const App: React.FC = () => {
       isSleeping,
     });
   }, [settings, isSleeping]);
+
+  // Re-measure Canvas pagination as soon as a newly chosen Google Font finishes downloading
+  useEffect(() => {
+    if (typeof document === 'undefined' || !('fonts' in document)) return;
+    let cancelled = false;
+    const effectivePx = Math.round(settings.fontSize * activeReadingFont.sizeScale);
+    document.fonts
+      .load(`400 ${effectivePx}px ${activeReadingFont.loadFamily}`)
+      .then(() => {
+        if (!cancelled) setFontReadyNonce((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeReadingFont, settings.fontSize]);
 
   // Responsive viewport listener
   useEffect(() => {
@@ -250,16 +276,28 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Dynamic Client-Side Pagination
+  // Dynamic Client-Side Pagination (re-measures automatically with exact active theme font metrics)
   const { pages, totalChars } = useMemo(() => {
+    const effectiveSize = Math.round(settings.fontSize * activeReadingFont.sizeScale);
+    const trackingEm = parseFloat(activeReadingFont.letterSpacing) || 0;
+    const letterSpacingPx = trackingEm > 0 ? effectiveSize * trackingEm : 0;
     return paginateBook(activeBook, {
       columnWidth: readingArea.width,
       columnHeight: readingArea.height,
-      fontSize: settings.fontSize,
+      fontSize: effectiveSize,
       lineHeight: settings.lineHeight,
-      fontFamily: "'Crimson Pro', Georgia, serif",
+      fontFamily: activeReadingFont.cssFamily,
+      letterSpacingPx,
     });
-  }, [activeBook, readingArea.width, readingArea.height, settings.fontSize, settings.lineHeight]);
+  }, [
+    activeBook,
+    readingArea.width,
+    readingArea.height,
+    settings.fontSize,
+    settings.lineHeight,
+    activeReadingFont,
+    fontReadyNonce,
+  ]);
 
   // Reflow-safe position restoration
   useEffect(() => {
@@ -610,7 +648,13 @@ export const App: React.FC = () => {
   const handleUpdateSettings = useCallback(
     (partial: Partial<FolioSettings>) => {
       setSettings((prev) => ({ ...prev, ...partial }));
-      if (partial.screenTheme || partial.fontSize || partial.lineHeight || partial.marginLevel) {
+      if (
+        partial.screenTheme ||
+        partial.readingFont ||
+        partial.fontSize ||
+        partial.lineHeight ||
+        partial.marginLevel
+      ) {
         triggerEInkFlash();
       }
     },
@@ -647,9 +691,10 @@ export const App: React.FC = () => {
   }, [libTab, catalogHasPrev, catalogHasNext, catalogResults.length, deviceBooks.length, bookmarks.length]);
 
   const getSysMaxIndex = useCallback((): number => {
-    if (sysTab === 'display') return 5;
+    if (sysTab === 'display') return 6;
     if (sysTab === 'themes') {
       if (themeSubTab === 'presets') return THEME_PRESETS.length - 1;
+      if (themeSubTab === 'fonts') return READING_FONTS.length - 1;
       if (themeSubTab === 'chassis') return CHASSIS_THEMES.length - 1;
       return SCREEN_THEMES.length - 1;
     }
@@ -695,21 +740,25 @@ export const App: React.FC = () => {
       if (sysTab === 'display') {
         if (sysCursor === 0) {
           handleUpdateSettings({
-            fontSize: Math.max(13, Math.min(24, settings.fontSize + delta)),
+            readingFont: cycleItem(READING_FONT_IDS, settings.readingFont, delta),
           });
         } else if (sysCursor === 1) {
+          handleUpdateSettings({
+            fontSize: Math.max(13, Math.min(24, settings.fontSize + delta)),
+          });
+        } else if (sysCursor === 2) {
           handleUpdateSettings({
             lineHeight: Number(
               Math.max(1.3, Math.min(1.9, settings.lineHeight + delta * 0.08)).toFixed(2)
             ),
           });
-        } else if (sysCursor === 2) {
-          handleUpdateSettings({ marginLevel: cycleItem(MARGIN_LEVELS, settings.marginLevel, delta) });
         } else if (sysCursor === 3) {
-          handleUpdateSettings({ contrast: cycleItem(CONTRAST_LEVELS, settings.contrast, delta) });
+          handleUpdateSettings({ marginLevel: cycleItem(MARGIN_LEVELS, settings.marginLevel, delta) });
         } else if (sysCursor === 4) {
-          handleUpdateSettings({ spreadMode: cycleItem(SPREAD_MODES, settings.spreadMode, delta) });
+          handleUpdateSettings({ contrast: cycleItem(CONTRAST_LEVELS, settings.contrast, delta) });
         } else if (sysCursor === 5) {
+          handleUpdateSettings({ spreadMode: cycleItem(SPREAD_MODES, settings.spreadMode, delta) });
+        } else if (sysCursor === 6) {
           handleUpdateSettings({ einkFlash: !settings.einkFlash });
         }
       } else if (sysTab === 'themes') {
@@ -832,7 +881,13 @@ export const App: React.FC = () => {
       if (sysTab === 'themes') {
         if (themeSubTab === 'presets' && THEME_PRESETS[sysCursor]) {
           const p = THEME_PRESETS[sysCursor];
-          handleUpdateSettings({ chassisTheme: p.chassis, screenTheme: p.screen });
+          handleUpdateSettings({
+            chassisTheme: p.chassis,
+            screenTheme: p.screen,
+            readingFont: p.font,
+          });
+        } else if (themeSubTab === 'fonts' && READING_FONTS[sysCursor]) {
+          handleUpdateSettings({ readingFont: READING_FONTS[sysCursor].id });
         } else if (themeSubTab === 'chassis' && CHASSIS_THEMES[sysCursor]) {
           handleUpdateSettings({ chassisTheme: CHASSIS_THEMES[sysCursor].id });
         } else if (themeSubTab === 'screen' && SCREEN_THEMES[sysCursor]) {
@@ -1418,7 +1473,12 @@ export const App: React.FC = () => {
       if (libTab === 'import') return 'SELECT .EPUB FILE';
     }
     if (screenMode === 'sys') {
-      if (sysTab === 'themes') return 'APPLY THEME';
+      if (sysTab === 'themes') {
+        if (themeSubTab === 'fonts') return 'APPLY FONT';
+        if (themeSubTab === 'chassis') return 'FIT SHELL';
+        if (themeSubTab === 'screen') return 'SET SCREEN';
+        return 'APPLY THEME';
+      }
       if (sysTab === 'audio' && sysCursor === 6) return 'PLAY BOOT SOUND';
       if (sysTab === 'hardware' && sysCursor === 1) return 'GRANT GYRO ACCESS';
       if (sysTab === 'hardware' && sysCursor === 2) return 'OPEN BRIEFING';
@@ -1434,6 +1494,7 @@ export const App: React.FC = () => {
     libCursor,
     catalogResults.length,
     sysTab,
+    themeSubTab,
     sysCursor,
   ]);
 
