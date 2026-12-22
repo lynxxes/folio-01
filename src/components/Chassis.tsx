@@ -207,12 +207,12 @@ export const Chassis: React.FC<ChassisProps> = ({
         className={`folio-device ${isLandscapeFolio ? 'is-landscape-folio' : ''}`}
         aria-label="FOLIO-01 Hardware E-Reader"
       >
-        {/* Multi-scale physical polymer grit, brushed metal, PCB silhouette, and tilt sheen */}
+        {/* Multi-scale physical polymer grit, brushed metal, PCB silhouette, and optional gyro sheen */}
         {chassisTheme === 'atomic-translucent' && <TranslucentPcbOverlay />}
         <div className="chassis-brushed" aria-hidden="true" />
         <div className="chassis-grain" aria-hidden="true" />
         <div className="chassis-grit-vignette" aria-hidden="true" />
-        <div className="chassis-specular" aria-hidden="true" />
+        {tiltLightEnabled && <div className="chassis-specular" aria-hidden="true" />}
 
         {/* ================================================================
             1. TOP HARDWARE BAR
@@ -322,8 +322,13 @@ export const Chassis: React.FC<ChassisProps> = ({
            ================================================================ */}
         <section className="relative z-10 flex-1 min-h-0 flex flex-col">
           <div className="screen-molded-well">
-            <div className="screen-frame-rim">{children}</div>
-            <div className="eink-bezel-sheen" aria-hidden="true" />
+            <div className="screen-frame-rim">
+              {children}
+              {/* Protective mineral cover glass sitting ~2mm above the recessed LCD plane */}
+              <div className="screen-cover-glass" aria-hidden="true" />
+              {/* Optional subtle gyro / tilt-reactive glass glare (only when enabled in SYS > HARDWARE) */}
+              {tiltLightEnabled && <div className="eink-tilt-glare" aria-hidden="true" />}
+            </div>
           </div>
         </section>
 

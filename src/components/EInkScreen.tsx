@@ -1235,8 +1235,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                   <>
                     <RetroRow
                       selected={sysCursor === 0}
-                      label="TILT SPECULAR SHEEN"
-                      sublabel="Device gyro tilt & pointer reflection"
+                      label="GYRO GLASS GLARE"
+                      sublabel="Subtle tilt-reactive glass reflection (OFF = crisp)"
                       rightText={settings.tiltLightEnabled ? 'ON' : 'OFF'}
                     />
                     <RetroRow

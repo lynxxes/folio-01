@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: FolioSettings = {
   musicVolume: 'med',
   musicPreset: 'lofi-pad',
   hapticsEnabled: true,
-  tiltLightEnabled: true,
+  tiltLightEnabled: false,
   spreadMode: 'auto',
 };
 
@@ -59,7 +59,13 @@ class FolioStorageService {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return { ...DEFAULT_SETTINGS };
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      const parsed = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      const glareMigratedKey = 'folio01_glare_optin_v1';
+      if (!localStorage.getItem(glareMigratedKey)) {
+        parsed.tiltLightEnabled = false;
+        localStorage.setItem(glareMigratedKey, '1');
+      }
+      return parsed;
     } catch {
       return { ...DEFAULT_SETTINGS };
     }
