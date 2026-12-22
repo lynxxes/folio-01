@@ -429,10 +429,11 @@ export const Chassis: React.FC<ChassisProps> = ({
            ================================================================ */}
         <footer className="relative z-10 pt-1 hw-noselect shrink-0" aria-hidden="true">
           <div
-            className="text-[7px] sm:text-[8px] font-semibold tracking-[0.14em] hw-engraved mb-1"
+            className="flex items-baseline justify-between gap-2 text-[7px] sm:text-[8px] font-semibold tracking-[0.14em] hw-engraved mb-1 pointer-events-none select-none"
             style={{ color: 'var(--chassis-ink-muted)' }}
           >
-            FOLIO-01 · E-READING DEVICE
+            <span>FOLIO-01 · E-READING DEVICE</span>
+            <span className="shrink-0">PS 119:105</span>
           </div>
           <div className="speaker-grille-3row">
             {[0, 1, 2].map((row) => (
