@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS: FolioSettings = {
   screenHumLevel: 'low',
   musicEnabled: false,
   musicVolume: 'med',
-  musicPreset: 'lofi-pad',
+  musicPreset: 'lofi-study',
   hapticsEnabled: true,
   tiltLightEnabled: false,
   spreadMode: 'auto',
@@ -60,6 +60,14 @@ class FolioStorageService {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return { ...DEFAULT_SETTINGS };
       const parsed = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      // Migrate legacy 3-preset IDs to new 10-station radio IDs
+      const legacyMap: Record<string, FolioSettings['musicPreset']> = {
+        'lofi-pad': 'lofi-study',
+        'tape-rain': 'rain-vinyl',
+      };
+      if (legacyMap[parsed.musicPreset as string]) {
+        parsed.musicPreset = legacyMap[parsed.musicPreset as string];
+      }
       const glareMigratedKey = 'folio01_glare_optin_v1';
       if (!localStorage.getItem(glareMigratedKey)) {
         parsed.tiltLightEnabled = false;

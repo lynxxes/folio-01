@@ -1,5 +1,123 @@
 import { AudioLevel, MusicPreset, ScreenThemeId } from '../types/folio';
 
+export interface MusicStationInfo {
+  id: MusicPreset;
+  index: string;
+  freq: string;
+  name: string;
+  shortName: string;
+  tagline: string;
+  stepMs: number;
+  stepsPerBar: number;
+}
+
+export const MUSIC_STATIONS: MusicStationInfo[] = [
+  {
+    id: 'lofi-study',
+    index: '01',
+    freq: '88.3 FM',
+    name: 'MIDNIGHT LO-FI',
+    shortName: 'LO-FI',
+    tagline: 'Dusty swung beats, Rhodes 9ths & vinyl',
+    stepMs: 192, // ~78 BPM 16th-note pulse
+    stepsPerBar: 16,
+  },
+  {
+    id: 'chiptune-8bit',
+    index: '02',
+    freq: '89.9 CH',
+    name: 'POCKET 8-BIT',
+    shortName: '8-BIT',
+    tagline: '1989 Game Boy pulse arps & triangle bass',
+    stepMs: 145, // ~103 BPM chill 8-bit town loop
+    stepsPerBar: 16,
+  },
+  {
+    id: 'rain-vinyl',
+    index: '03',
+    freq: '91.5 FM',
+    name: 'RAINY BOOKSHOP',
+    shortName: 'RAIN',
+    tagline: 'Soft felt piano & steady window rainfall',
+    stepMs: 230, // ~65 BPM
+    stepsPerBar: 16,
+  },
+  {
+    id: 'warm-drone',
+    index: '04',
+    freq: '93.1 SW',
+    name: 'CATHEDRAL DRONE',
+    shortName: 'DRONE',
+    tagline: 'Deep breathing analog pads & bowed glass',
+    stepMs: 720, // slow meditative swells
+    stepsPerBar: 8,
+  },
+  {
+    id: 'synthwave-84',
+    index: '05',
+    freq: '95.7 FM',
+    name: "NEON DRIVE '84",
+    shortName: 'SYNTH',
+    tagline: 'Juno analog bassline, chorus pads & lead',
+    stepMs: 162, // ~92 BPM
+    stepsPerBar: 16,
+  },
+  {
+    id: 'music-box',
+    index: '06',
+    freq: '97.3 FM',
+    name: 'CLOCKWORK BELLS',
+    shortName: 'BELLS',
+    tagline: 'Antique celesta & 3/4 music-box waltz',
+    stepMs: 235, // ~85 BPM 3/4 waltz (12 steps)
+    stepsPerBar: 12,
+  },
+  {
+    id: 'bossa-cafe',
+    index: '07',
+    freq: '99.1 FM',
+    name: 'CAFÉ BOSSA',
+    shortName: 'BOSSA',
+    tagline: 'Syncopated rim clave, upright bass & Rhodes',
+    stepMs: 156, // ~96 BPM
+    stepsPerBar: 16,
+  },
+  {
+    id: 'cyber-terminal',
+    index: '08',
+    freq: '101.4 SW',
+    name: 'TERMINAL PULSE',
+    shortName: 'CYBER',
+    tagline: 'Dark 80s sci-fi modular arp & brass swells',
+    stepMs: 168, // ~89 BPM
+    stepsPerBar: 16,
+  },
+  {
+    id: 'zen-koto',
+    index: '09',
+    freq: '104.2 FM',
+    name: 'KYOTO GARDEN',
+    shortName: 'KOTO',
+    tagline: 'Hirajoshi plucked koto & temple bowl',
+    stepMs: 215, // ~70 BPM
+    stepsPerBar: 16,
+  },
+  {
+    id: 'deep-space',
+    index: '10',
+    freq: '107.9 SW',
+    name: 'DEEP ORBIT',
+    shortName: 'ORBIT',
+    tagline: 'Cosmic shimmer pads & pulsar echo bells',
+    stepMs: 260, // ~58 BPM floating pulse
+    stepsPerBar: 16,
+  },
+];
+
+export function getMusicStation(id: MusicPreset): MusicStationInfo {
+  return MUSIC_STATIONS.find((s) => s.id === id) ?? MUSIC_STATIONS[0];
+}
+
 interface AudioConfig {
   soundEnabled: boolean;
   hapticsEnabled: boolean;
@@ -19,24 +137,10 @@ const HUM_GAIN_BY_LEVEL: Record<AudioLevel, number> = {
 };
 
 const MUSIC_GAIN_BY_LEVEL: Record<Exclude<AudioLevel, 'off'>, number> = {
-  low: 0.09,
-  med: 0.16,
-  high: 0.25,
+  low: 0.24,
+  med: 0.42,
+  high: 0.66,
 };
-
-// Warm contemplative jazz/ambient chord voicings (MIDI note numbers)
-const CHORD_PROGRESSIONS: number[][] = [
-  [53, 57, 60, 64, 67], // Fmaj9
-  [52, 55, 59, 62, 67], // Em7(9)
-  [50, 53, 57, 60, 64], // Dm9
-  [48, 52, 55, 59, 62], // Cmaj9
-  [57, 60, 64, 67, 71], // Am9
-  [53, 57, 60, 64, 69], // Fmaj7(13)
-  [50, 55, 59, 62, 64], // G6/9 over D
-  [48, 52, 55, 59, 64], // Cmaj7
-];
-
-const PENTATONIC_HIGH = [72, 74, 76, 79, 81, 84, 86, 88]; // C major pentatonic
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -60,15 +164,23 @@ class FolioAudioEngine {
   private humAirGain: GainNode | null = null;
   private humAirSource: AudioBufferSourceNode | null = null;
 
-  // Ambient reading music nodes
+  // 10-Station Procedural Reading Radio nodes
   private musicMasterGain: GainNode | null = null;
+  private musicCompressor: DynamicsCompressorNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
+  private musicDirectBus: GainNode | null = null;
+  private musicDelayNode: DelayNode | null = null;
+  private musicDelayFeedback: GainNode | null = null;
+  private musicDelayFilter: BiquadFilterNode | null = null;
+  private musicDelayReturn: GainNode | null = null;
   private musicCrackleGain: GainNode | null = null;
   private musicRainGain: GainNode | null = null;
+  private musicRainFilter: BiquadFilterNode | null = null;
   private musicRainSource: AudioBufferSourceNode | null = null;
   private musicTimer: number | null = null;
   private crackleTimer: number | null = null;
-  private chordIndex = 0;
+  private stepIndex = 0;
+  private barIndex = 0;
 
   private lastWhirTime = 0;
 
@@ -78,7 +190,7 @@ class FolioAudioEngine {
     screenHumLevel: 'low',
     musicEnabled: false,
     musicVolume: 'med',
-    musicPreset: 'lofi-pad',
+    musicPreset: 'lofi-study',
     screenTheme: 'eink-paper',
     isSleeping: false,
   };
@@ -105,11 +217,14 @@ class FolioAudioEngine {
       this.updateAmbientGains();
 
       if (this.config.musicEnabled && !prevMusic) {
-        this.startMusicLoop();
+        this.startMusicLoop(false);
       } else if (!this.config.musicEnabled && prevMusic) {
         this.stopMusicLoop();
       } else if (this.config.musicEnabled && prevPreset !== this.config.musicPreset) {
-        this.updateMusicTexture();
+        // Immediately retune into the newly selected procedural station!
+        this.stopMusicLoop();
+        this.playRadioTune();
+        this.startMusicLoop(true);
       }
     }
   }
@@ -600,44 +715,85 @@ class FolioAudioEngine {
   }
 
   // =========================================================================
-  // 3. TOGGLEABLE PROCEDURAL AMBIENT READING MUSIC
+  // 3. 10-STATION PROCEDURAL READING RADIO (WEB AUDIO SYNTH + SEQUENCER)
   // =========================================================================
   private ensureMusicGraph(): void {
     if (!this.ctx || this.musicMasterGain) return;
     const ctx = this.ctx;
+    const now = ctx.currentTime;
 
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.00001, ctx.currentTime);
+    master.gain.setValueAtTime(0.00001, now);
     master.connect(ctx.destination);
     this.musicMasterGain = master;
 
+    // Gentle mastering compressor so rich chords, drums & arps sit warmly with zero clipping
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-16, now);
+    comp.knee.setValueAtTime(18, now);
+    comp.ratio.setValueAtTime(3.2, now);
+    comp.attack.setValueAtTime(0.012, now);
+    comp.release.setValueAtTime(0.18, now);
+    comp.connect(master);
+    this.musicCompressor = comp;
+
+    // Warm main tone bus (filtered per station)
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(780, ctx.currentTime);
-    lpf.Q.setValueAtTime(0.6, ctx.currentTime);
-    lpf.connect(master);
+    lpf.frequency.setValueAtTime(2200, now);
+    lpf.Q.setValueAtTime(0.65, now);
+    lpf.connect(comp);
     this.musicFilter = lpf;
 
-    // Gentle pink-noise vinyl/rain bed
+    // Crisp direct bus (for bright 8-bit chiptune pulses, music-box bells & percussion)
+    const direct = ctx.createGain();
+    direct.gain.setValueAtTime(0.92, now);
+    direct.connect(comp);
+    this.musicDirectBus = direct;
+
+    // Lush analog tape-echo / ambient space bus
+    const delay = ctx.createDelay(1.2);
+    delay.delayTime.setValueAtTime(0.34, now);
+    const delayFilter = ctx.createBiquadFilter();
+    delayFilter.type = 'lowpass';
+    delayFilter.frequency.setValueAtTime(1850, now);
+    const feedback = ctx.createGain();
+    feedback.gain.setValueAtTime(0.36, now);
+    const delayReturn = ctx.createGain();
+    delayReturn.gain.setValueAtTime(0.32, now);
+
+    delay.connect(delayFilter);
+    delayFilter.connect(feedback);
+    feedback.connect(delay);
+    delayFilter.connect(delayReturn);
+    delayReturn.connect(comp);
+
+    this.musicDelayNode = delay;
+    this.musicDelayFilter = delayFilter;
+    this.musicDelayFeedback = feedback;
+    this.musicDelayReturn = delayReturn;
+
+    // Station-tuned pink-noise atmospheric bed (rainfall / vinyl floor / shortwave air)
     if (this.pinkNoiseBuffer) {
       const rainSrc = ctx.createBufferSource();
       rainSrc.buffer = this.pinkNoiseBuffer;
       rainSrc.loop = true;
-      const rainLp = ctx.createBiquadFilter();
-      rainLp.type = 'bandpass';
-      rainLp.frequency.setValueAtTime(1100, ctx.currentTime);
-      rainLp.Q.setValueAtTime(0.45, ctx.currentTime);
+      const rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = 'bandpass';
+      rainFilter.frequency.setValueAtTime(1200, now);
+      rainFilter.Q.setValueAtTime(0.45, now);
       const rainGain = ctx.createGain();
-      rainGain.gain.setValueAtTime(0.04, ctx.currentTime);
-      rainSrc.connect(rainLp).connect(rainGain).connect(master);
+      rainGain.gain.setValueAtTime(0.0001, now);
+      rainSrc.connect(rainFilter).connect(rainGain).connect(comp);
       rainSrc.start();
       this.musicRainSource = rainSrc;
+      this.musicRainFilter = rainFilter;
       this.musicRainGain = rainGain;
     }
 
     const crackleGain = ctx.createGain();
-    crackleGain.gain.setValueAtTime(0.08, ctx.currentTime);
-    crackleGain.connect(master);
+    crackleGain.gain.setValueAtTime(0.0001, now);
+    crackleGain.connect(comp);
     this.musicCrackleGain = crackleGain;
 
     this.updateMusicTexture();
@@ -646,108 +802,988 @@ class FolioAudioEngine {
   private updateMusicTexture(): void {
     if (!this.ctx || !this.musicFilter) return;
     const now = this.ctx.currentTime;
-    const preset = this.config.musicPreset;
+    const p = this.config.musicPreset;
 
-    if (preset === 'lofi-pad') {
-      this.musicFilter.frequency.setTargetAtTime(820, now, 0.3);
-      this.musicRainGain?.gain.setTargetAtTime(0.035, now, 0.3);
-      this.musicCrackleGain?.gain.setTargetAtTime(0.09, now, 0.3);
-    } else if (preset === 'tape-rain') {
-      this.musicFilter.frequency.setTargetAtTime(660, now, 0.3);
-      this.musicRainGain?.gain.setTargetAtTime(0.14, now, 0.3);
-      this.musicCrackleGain?.gain.setTargetAtTime(0.05, now, 0.3);
+    const presets: Record<
+      MusicPreset,
+      {
+        cutoff: number;
+        delayTime: number;
+        feedback: number;
+        delayWet: number;
+        rainFreq: number;
+        rainGain: number;
+        crackle: number;
+      }
+    > = {
+      'lofi-study': {
+        cutoff: 1450,
+        delayTime: 0.38,
+        feedback: 0.34,
+        delayWet: 0.26,
+        rainFreq: 1100,
+        rainGain: 0.045,
+        crackle: 0.14,
+      },
+      'chiptune-8bit': {
+        cutoff: 5200,
+        delayTime: 0.21,
+        feedback: 0.24,
+        delayWet: 0.2,
+        rainFreq: 2000,
+        rainGain: 0.0001,
+        crackle: 0.0001,
+      },
+      'rain-vinyl': {
+        cutoff: 1600,
+        delayTime: 0.46,
+        feedback: 0.42,
+        delayWet: 0.36,
+        rainFreq: 950,
+        rainGain: 0.26,
+        crackle: 0.08,
+      },
+      'warm-drone': {
+        cutoff: 920,
+        delayTime: 0.62,
+        feedback: 0.56,
+        delayWet: 0.48,
+        rainFreq: 680,
+        rainGain: 0.035,
+        crackle: 0.02,
+      },
+      'synthwave-84': {
+        cutoff: 2400,
+        delayTime: 0.32,
+        feedback: 0.4,
+        delayWet: 0.34,
+        rainFreq: 1400,
+        rainGain: 0.012,
+        crackle: 0.0001,
+      },
+      'music-box': {
+        cutoff: 4400,
+        delayTime: 0.35,
+        feedback: 0.46,
+        delayWet: 0.42,
+        rainFreq: 1600,
+        rainGain: 0.015,
+        crackle: 0.04,
+      },
+      'bossa-cafe': {
+        cutoff: 2100,
+        delayTime: 0.31,
+        feedback: 0.28,
+        delayWet: 0.22,
+        rainFreq: 1200,
+        rainGain: 0.02,
+        crackle: 0.05,
+      },
+      'cyber-terminal': {
+        cutoff: 2600,
+        delayTime: 0.33,
+        feedback: 0.48,
+        delayWet: 0.42,
+        rainFreq: 2400,
+        rainGain: 0.03,
+        crackle: 0.0001,
+      },
+      'zen-koto': {
+        cutoff: 3200,
+        delayTime: 0.43,
+        feedback: 0.44,
+        delayWet: 0.4,
+        rainFreq: 1800,
+        rainGain: 0.055,
+        crackle: 0.0001,
+      },
+      'deep-space': {
+        cutoff: 1750,
+        delayTime: 0.58,
+        feedback: 0.58,
+        delayWet: 0.52,
+        rainFreq: 520,
+        rainGain: 0.05,
+        crackle: 0.0001,
+      },
+    };
+
+    const cfg = presets[p] ?? presets['lofi-study'];
+    this.musicFilter.frequency.setTargetAtTime(cfg.cutoff, now, 0.22);
+    this.musicDelayNode?.delayTime.setTargetAtTime(cfg.delayTime, now, 0.18);
+    this.musicDelayFeedback?.gain.setTargetAtTime(cfg.feedback, now, 0.2);
+    this.musicDelayReturn?.gain.setTargetAtTime(cfg.delayWet, now, 0.2);
+    this.musicRainFilter?.frequency.setTargetAtTime(cfg.rainFreq, now, 0.25);
+    this.musicRainGain?.gain.setTargetAtTime(cfg.rainGain, now, 0.25);
+    this.musicCrackleGain?.gain.setTargetAtTime(cfg.crackle, now, 0.2);
+  }
+
+  /** Authentic vintage FM/shortwave radio dial tuning static & carrier sweep */
+  public playRadioTune(): void {
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(900, now);
+      bp.frequency.exponentialRampToValueAtTime(2800, now + 0.08);
+      bp.frequency.exponentialRampToValueAtTime(1200, now + 0.14);
+      bp.Q.setValueAtTime(2.4, now);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.16);
+    }
+
+    // Brief analog heterodyne whistle lock-in
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1480, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.linearRampToValueAtTime(0.035, now + 0.02);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+    osc.connect(og).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  // ---- Modular Web Audio Instrument Voices for the 10 Stations ----
+
+  private playSynthVoice(
+    midi: number,
+    opts: {
+      wave?: OscillatorType;
+      wave2?: OscillatorType;
+      detune?: number;
+      attack?: number;
+      dur: number;
+      gain: number;
+      filterFreq?: number;
+      filterPeak?: number;
+      sendDelay?: number;
+      startOffset?: number;
+      direct?: boolean;
+    }
+  ): void {
+    if (!this.ctx || !this.musicFilter || !this.musicDirectBus) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + (opts.startOffset ?? 0);
+    const freq = midiToFreq(midi);
+    const atk = opts.attack ?? 0.02;
+    const dur = opts.dur;
+
+    const osc = ctx.createOscillator();
+    osc.type = opts.wave ?? 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(opts.gain, t + atk);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    let outNode: AudioNode = env;
+    if (opts.filterFreq) {
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.Q.setValueAtTime(1.2, t);
+      flt.frequency.setValueAtTime(opts.filterPeak ?? opts.filterFreq * 2.2, t);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(120, opts.filterFreq), t + Math.min(dur, 0.45));
+      osc.connect(flt).connect(env);
+      outNode = env;
+      if (opts.wave2) {
+        const osc2 = ctx.createOscillator();
+        osc2.type = opts.wave2;
+        osc2.frequency.setValueAtTime(freq, t);
+        osc2.detune.setValueAtTime(opts.detune ?? 6, t);
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.55, t);
+        osc2.connect(g2).connect(flt);
+        osc2.start(t);
+        osc2.stop(t + dur + 0.06);
+      }
     } else {
-      // warm-drone
-      this.musicFilter.frequency.setTargetAtTime(480, now, 0.3);
-      this.musicRainGain?.gain.setTargetAtTime(0.02, now, 0.3);
-      this.musicCrackleGain?.gain.setTargetAtTime(0.03, now, 0.3);
+      osc.connect(env);
+      if (opts.wave2) {
+        const osc2 = ctx.createOscillator();
+        osc2.type = opts.wave2;
+        osc2.frequency.setValueAtTime(freq, t);
+        osc2.detune.setValueAtTime(opts.detune ?? 5, t);
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.5, t);
+        osc2.connect(g2).connect(env);
+        osc2.start(t);
+        osc2.stop(t + dur + 0.06);
+      }
+    }
+
+    const dest = opts.direct ? this.musicDirectBus : this.musicFilter;
+    outNode.connect(dest);
+
+    if (opts.sendDelay && this.musicDelayNode) {
+      const send = ctx.createGain();
+      send.gain.setValueAtTime(opts.sendDelay, t);
+      outNode.connect(send).connect(this.musicDelayNode);
+    }
+
+    osc.start(t);
+    osc.stop(t + dur + 0.06);
+  }
+
+  /** Plucked bell / celesta / koto voice with metallic or woody overtone transient */
+  private playPluckVoice(
+    midi: number,
+    opts: {
+      dur: number;
+      gain: number;
+      overtoneRatio: number;
+      overtoneGain: number;
+      sendDelay?: number;
+      startOffset?: number;
+      wave?: OscillatorType;
+    }
+  ): void {
+    if (!this.ctx || !this.musicDirectBus) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + (opts.startOffset ?? 0);
+    const freq = midiToFreq(midi);
+
+    const fund = ctx.createOscillator();
+    fund.type = opts.wave ?? 'sine';
+    fund.frequency.setValueAtTime(freq, t);
+
+    const over = ctx.createOscillator();
+    over.type = 'triangle';
+    over.frequency.setValueAtTime(freq * opts.overtoneRatio, t);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(opts.gain, t + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + opts.dur);
+
+    const overEnv = ctx.createGain();
+    overEnv.gain.setValueAtTime(0.0001, t);
+    overEnv.gain.linearRampToValueAtTime(opts.gain * opts.overtoneGain, t + 0.004);
+    overEnv.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(opts.dur * 0.45, 0.35));
+
+    fund.connect(env);
+    over.connect(overEnv).connect(env);
+    env.connect(this.musicDirectBus);
+
+    if (opts.sendDelay && this.musicDelayNode) {
+      const send = ctx.createGain();
+      send.gain.setValueAtTime(opts.sendDelay, t);
+      env.connect(send).connect(this.musicDelayNode);
+    }
+
+    fund.start(t);
+    over.start(t);
+    fund.stop(t + opts.dur + 0.05);
+    over.stop(t + Math.min(opts.dur * 0.5, 0.4));
+  }
+
+  /** Synthesized drums & percussion (lo-fi boom-bap, 8-bit noise, 80s gated snare, bossa rim/shaker) */
+  private playDrum(
+    kind: 'kick' | 'snare' | 'hat' | 'rim' | 'shaker' | 'chip-hat' | 'chip-snare' | 'tick',
+    gain: number,
+    startOffset = 0
+  ): void {
+    if (!this.ctx || !this.musicDirectBus) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + startOffset;
+
+    if (kind === 'kick') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(128, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      osc.connect(g).connect(this.musicDirectBus);
+      osc.start(t);
+      osc.stop(t + 0.24);
+      return;
+    }
+
+    if (kind === 'rim' || kind === 'tick') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(kind === 'rim' ? 880 : 1950, t);
+      osc.frequency.exponentialRampToValueAtTime(kind === 'rim' ? 320 : 900, t + 0.025);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+      osc.connect(g).connect(this.musicDirectBus);
+      osc.start(t);
+      osc.stop(t + 0.04);
+      return;
+    }
+
+    if (!this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const flt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    if (kind === 'snare') {
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(1650, t);
+      flt.Q.setValueAtTime(0.9, t);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      // Warm snare body tone
+      const body = ctx.createOscillator();
+      const bg = ctx.createGain();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(195, t);
+      body.frequency.exponentialRampToValueAtTime(125, t + 0.06);
+      bg.gain.setValueAtTime(gain * 0.55, t);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      body.connect(bg).connect(this.musicDirectBus);
+      body.start(t);
+      body.stop(t + 0.09);
+    } else if (kind === 'chip-snare') {
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(2400, t);
+      flt.Q.setValueAtTime(1.5, t);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    } else if (kind === 'hat' || kind === 'chip-hat') {
+      flt.type = 'highpass';
+      flt.frequency.setValueAtTime(kind === 'chip-hat' ? 5200 : 6200, t);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'chip-hat' ? 0.03 : 0.045));
+    } else {
+      // shaker
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(4800, t);
+      flt.Q.setValueAtTime(1.8, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+    }
+
+    src.connect(flt).connect(g).connect(this.musicDirectBus);
+    src.start(t);
+    src.stop(t + 0.16);
+  }
+
+  // ---- Per-Station Procedural Music Step Engine ----
+  private runStationStep(station: MusicPreset, step: number, bar: number): void {
+    // ------------------------------------------------------------------
+    // 01 · 88.3 FM · MIDNIGHT LO-FI (Dusty swung Rhodes, sub bass & beat)
+    // ------------------------------------------------------------------
+    if (station === 'lofi-study') {
+      const chords = [
+        [53, 57, 60, 64, 67], // Fmaj9
+        [52, 55, 59, 62, 67], // Em7(9)
+        [50, 53, 57, 60, 64], // Dm9
+        [48, 52, 55, 59, 62], // Cmaj9
+      ];
+      const chord = chords[bar % chords.length];
+      const root = chord[0] - 12;
+      const swing = step % 2 === 1 ? 0.024 : 0;
+
+      // Warm Rhodes chord strum on beat 1 and gentle syncopated push on step 10
+      if (step === 0) {
+        chord.forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: 'sine',
+            wave2: 'triangle',
+            detune: (i % 2 ? 1 : -1) * 5,
+            attack: 0.025,
+            dur: 2.3,
+            gain: 0.11,
+            sendDelay: 0.25,
+            startOffset: i * 0.022,
+          })
+        );
+      } else if (step === 10) {
+        chord.slice(1, 4).forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: 'sine',
+            attack: 0.02,
+            dur: 0.9,
+            gain: 0.065,
+            sendDelay: 0.22,
+            startOffset: swing + i * 0.015,
+          })
+        );
+      }
+
+      // Warm muted sub bass
+      if (step === 0 || step === 7 || step === 10) {
+        const bassNote = step === 7 ? root + 7 : root;
+        this.playSynthVoice(bassNote, {
+          wave: 'sine',
+          attack: 0.02,
+          dur: 0.55,
+          gain: 0.22,
+          startOffset: swing,
+        });
+      }
+
+      // Soft dusty boom-bap drums
+      if (step === 0 || step === 9 || (bar % 2 === 1 && step === 14)) {
+        this.playDrum('kick', 0.24, swing);
+      }
+      if (step === 4 || step === 12) {
+        this.playDrum('snare', 0.13, swing);
+      }
+      if (step % 2 === 0) {
+        this.playDrum('hat', step % 4 === 0 ? 0.055 : 0.032, swing);
+      }
+
+      // Sleepy upper pentatonic piano lick
+      const lofiScale = [72, 74, 76, 79, 81, 84];
+      if ((step === 6 || step === 14) && Math.random() < 0.72) {
+        const note = lofiScale[(bar * 3 + step + Math.floor(Math.random() * 2)) % lofiScale.length];
+        this.playPluckVoice(note, {
+          dur: 1.15,
+          gain: 0.09,
+          overtoneRatio: 2.0,
+          overtoneGain: 0.25,
+          sendDelay: 0.35,
+          startOffset: swing,
+        });
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 02 · 89.9 CH · POCKET 8-BIT (Nostalgic Game Boy / NES Chiptune)
+    // ------------------------------------------------------------------
+    if (station === 'chiptune-8bit') {
+      const prog = [
+        { bass: 48, arp: [60, 64, 67, 71], mel: [76, 0, 79, 76, 72, 0, 74, 76] }, // Cmaj7
+        { bass: 45, arp: [57, 60, 64, 67], mel: [72, 0, 76, 74, 72, 0, 69, 72] }, // Am7
+        { bass: 41, arp: [53, 57, 60, 64], mel: [74, 0, 76, 79, 76, 0, 72, 69] }, // Fmaj7
+        { bass: 43, arp: [55, 59, 62, 67], mel: [74, 0, 71, 74, 79, 0, 74, 71] }, // G6
+      ];
+      const p = prog[bar % prog.length];
+
+      // Sparkling 8-bit square-wave chord arpeggio every 2 steps
+      if (step % 2 === 0) {
+        const arpNote = p.arp[(step / 2 + bar) % p.arp.length];
+        this.playSynthVoice(arpNote, {
+          wave: 'square',
+          attack: 0.004,
+          dur: 0.16,
+          gain: 0.052,
+          filterFreq: 3400,
+          direct: true,
+          sendDelay: 0.18,
+        });
+      }
+
+      // Nostalgic square-wave lead melody
+      if (step % 2 === 0) {
+        const melIdx = (step / 2) % p.mel.length;
+        const melNote = p.mel[melIdx];
+        if (melNote > 0 && (bar % 2 === 0 || melIdx !== 6)) {
+          const octShift = bar % 4 === 3 && melIdx === 4 ? 12 : 0;
+          this.playSynthVoice(melNote + octShift, {
+            wave: 'square',
+            attack: 0.006,
+            dur: 0.24,
+            gain: 0.072,
+            filterFreq: 3800,
+            direct: true,
+            sendDelay: 0.24,
+          });
+        }
+      }
+
+      // Warm NES triangle walking bass
+      const bassPattern = [0, 0, 7, 12, 0, 7, 5, 7];
+      if (step % 2 === 0) {
+        const offset = bassPattern[(step / 2) % bassPattern.length];
+        this.playSynthVoice(p.bass + offset, {
+          wave: 'triangle',
+          attack: 0.006,
+          dur: 0.23,
+          gain: 0.19,
+          direct: true,
+        });
+      }
+
+      // Crisp Game Boy noise percussion
+      if (step === 0 || step === 8) this.playDrum('kick', 0.15);
+      if (step === 4 || step === 12) this.playDrum('chip-snare', 0.085);
+      if (step % 4 === 2) this.playDrum('chip-hat', 0.045);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 03 · 91.5 FM · RAINY BOOKSHOP (Intimate Felt Piano & Window Rain)
+    // ------------------------------------------------------------------
+    if (station === 'rain-vinyl') {
+      const chords = [
+        [50, 57, 60, 64, 65], // Dm9
+        [46, 53, 57, 60, 62], // Bbmaj7
+        [43, 50, 53, 57, 58], // Gm9
+        [45, 52, 55, 57, 61], // A7
+      ];
+      const chord = chords[bar % chords.length];
+
+      // Expressive felt-piano broken arpeggio across bar
+      const arpSteps = [0, 2, 4, 7, 10, 12];
+      const idx = arpSteps.indexOf(step);
+      if (idx !== -1) {
+        const note = chord[idx % chord.length] + (idx >= 4 ? 12 : 0);
+        this.playPluckVoice(note, {
+          dur: 2.4,
+          gain: idx === 0 ? 0.15 : 0.105,
+          overtoneRatio: 2.002,
+          overtoneGain: 0.18,
+          sendDelay: 0.42,
+        });
+      }
+
+      // Lyrical upper felt-piano melody phrase
+      const melody = [74, 72, 69, 65, 67, 69, 72, 77];
+      if ((step === 6 || step === 14) && Math.random() < 0.78) {
+        const mNote = melody[(bar * 2 + (step === 14 ? 1 : 0)) % melody.length];
+        this.playPluckVoice(mNote, {
+          dur: 2.6,
+          gain: 0.1,
+          overtoneRatio: 2.0,
+          overtoneGain: 0.14,
+          sendDelay: 0.48,
+        });
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 04 · 93.1 SW · CATHEDRAL DRONE (Deep Evolving Analog Pad & Glass)
+    // ------------------------------------------------------------------
+    if (station === 'warm-drone') {
+      const drones = [
+        [36, 43, 50, 52, 59], // Cmaj9 open cathedral voicing
+        [41, 48, 55, 57, 64], // Fmaj9
+        [33, 40, 47, 48, 55], // Am9
+        [38, 45, 52, 55, 62], // Dsus4/9
+      ];
+      const chord = drones[bar % drones.length];
+
+      if (step === 0) {
+        chord.forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: i === 0 ? 'sine' : 'triangle',
+            wave2: 'sawtooth',
+            detune: (i % 2 ? 1 : -1) * (5 + i * 1.4),
+            attack: 2.1,
+            dur: 6.4,
+            gain: i === 0 ? 0.16 : 0.082,
+            filterFreq: 520,
+            filterPeak: 1100,
+            sendDelay: 0.48,
+          })
+        );
+      }
+
+      // Shimmering bowed-glass overtone swell mid-bar
+      if (step === 4) {
+        const glassNote = chord[chord.length - 1] + 12;
+        this.playSynthVoice(glassNote, {
+          wave: 'sine',
+          wave2: 'triangle',
+          detune: 4,
+          attack: 1.5,
+          dur: 4.2,
+          gain: 0.065,
+          sendDelay: 0.6,
+        });
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 05 · 95.7 FM · NEON DRIVE '84 (Juno Analog Bass, Pads & 80s Lead)
+    // ------------------------------------------------------------------
+    if (station === 'synthwave-84') {
+      const prog = [
+        { bass: 45, pad: [57, 60, 64, 67], lead: [76, 0, 79, 0, 81, 0, 79, 76] }, // Am7
+        { bass: 41, pad: [53, 57, 60, 64], lead: [72, 0, 76, 0, 79, 0, 76, 72] }, // Fmaj7
+        { bass: 48, pad: [55, 60, 64, 67], lead: [79, 0, 81, 0, 84, 0, 79, 76] }, // C
+        { bass: 43, pad: [55, 59, 62, 67], lead: [74, 0, 76, 0, 79, 0, 74, 71] }, // G
+      ];
+      const p = prog[bar % prog.length];
+
+      // Rolling 8th-note Juno analog saw bass
+      if (step % 2 === 0) {
+        const oct = step % 4 === 2 ? 12 : 0;
+        this.playSynthVoice(p.bass + oct, {
+          wave: 'sawtooth',
+          attack: 0.008,
+          dur: 0.24,
+          gain: 0.145,
+          filterFreq: 420,
+          filterPeak: 1450,
+          sendDelay: 0.16,
+        });
+      }
+
+      // Warm chorus Juno pad on beat 1
+      if (step === 0) {
+        p.pad.forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: 'sawtooth',
+            wave2: 'triangle',
+            detune: (i % 2 ? 1 : -1) * 9,
+            attack: 0.35,
+            dur: 2.5,
+            gain: 0.055,
+            filterFreq: 1050,
+            filterPeak: 1800,
+            sendDelay: 0.35,
+          })
+        );
+      }
+
+      // Nostalgic 80s synth lead on alternating bars
+      if (bar % 2 === 1 && step % 2 === 0) {
+        const lNote = p.lead[(step / 2) % p.lead.length];
+        if (lNote > 0) {
+          this.playSynthVoice(lNote, {
+            wave: 'square',
+            wave2: 'sawtooth',
+            detune: 6,
+            attack: 0.02,
+            dur: 0.42,
+            gain: 0.055,
+            filterFreq: 1900,
+            sendDelay: 0.45,
+          });
+        }
+      }
+
+      // Mellow 80s pulse drums
+      if (step % 4 === 0) this.playDrum('kick', 0.2);
+      if (step === 4 || step === 12) this.playDrum('snare', 0.14);
+      if (step % 2 === 1) this.playDrum('hat', 0.038);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 06 · 97.3 FM · CLOCKWORK BELLS (3/4 Antique Music Box & Celesta)
+    // ------------------------------------------------------------------
+    if (station === 'music-box') {
+      // 12 steps per 3/4 waltz measure
+      const prog = [
+        [67, 71, 74, 79, 83, 74], // G major
+        [64, 67, 71, 76, 79, 71], // Em
+        [60, 64, 67, 72, 76, 67], // C major
+        [62, 66, 69, 74, 78, 69], // D major
+      ];
+      const chord = prog[bar % prog.length];
+
+      // Delicate music-box waltz pattern (steps 0, 2, 4, 6, 8, 10)
+      if (step % 2 === 0) {
+        const note = chord[(step / 2) % chord.length];
+        this.playPluckVoice(note, {
+          dur: 1.65,
+          gain: step === 0 ? 0.13 : 0.095,
+          overtoneRatio: 2.756, // authentic metallic music-box tine harmonic
+          overtoneGain: 0.32,
+          sendDelay: 0.46,
+        });
+      }
+
+      // Soft lullaby counter-note on beat 2 & 3
+      if ((step === 4 || step === 8) && Math.random() < 0.65) {
+        this.playPluckVoice(chord[3] + 12, {
+          dur: 1.8,
+          gain: 0.06,
+          overtoneRatio: 2.756,
+          overtoneGain: 0.25,
+          sendDelay: 0.55,
+        });
+      }
+
+      // Soft low music-box bass bell + subtle clockwork escapement tick
+      if (step === 0) {
+        this.playSynthVoice(chord[0] - 12, {
+          wave: 'sine',
+          attack: 0.04,
+          dur: 2.4,
+          gain: 0.1,
+          sendDelay: 0.25,
+        });
+      }
+      if (step % 4 === 0) {
+        this.playDrum('tick', 0.025);
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 07 · 99.1 FM · CAFÉ BOSSA (Bossa Clave, Upright Bass & Warm Rhodes)
+    // ------------------------------------------------------------------
+    if (station === 'bossa-cafe') {
+      const prog = [
+        { bass: 48, fifth: 55, chord: [60, 64, 67, 71], mel: 76 }, // Cmaj7
+        { bass: 45, fifth: 52, chord: [57, 61, 64, 67], mel: 73 }, // A7
+        { bass: 50, fifth: 57, chord: [62, 65, 69, 72], mel: 77 }, // Dm7
+        { bass: 43, fifth: 50, chord: [59, 62, 64, 69], mel: 74 }, // G13
+      ];
+      const p = prog[bar % prog.length];
+
+      // Classic bossa nova syncopated comping rhythm (steps 0, 3, 6, 10, 14)
+      if (step === 0 || step === 3 || step === 6 || step === 10) {
+        p.chord.forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: 'sine',
+            wave2: 'triangle',
+            detune: 3,
+            attack: 0.015,
+            dur: step === 6 ? 0.65 : 0.42,
+            gain: 0.075,
+            sendDelay: 0.22,
+            startOffset: i * 0.01,
+          })
+        );
+      }
+
+      // Warm plucked upright bass (1 - & - 3 - &)
+      if (step === 0 || step === 6 || step === 8 || step === 14) {
+        const bNote = step === 8 || step === 14 ? p.fifth : p.bass;
+        this.playSynthVoice(bNote, {
+          wave: 'triangle',
+          attack: 0.01,
+          dur: 0.48,
+          gain: 0.21,
+          filterFreq: 380,
+        });
+      }
+
+      // Classic bossa clave rim-click + breezy shaker
+      if (step === 0 || step === 3 || step === 6 || step === 10 || step === 12) {
+        this.playDrum('rim', 0.085);
+      }
+      if (step % 2 === 0) {
+        this.playDrum('shaker', step % 4 === 0 ? 0.048 : 0.03);
+      }
+      if (step === 0 || step === 6 || step === 8 || step === 14) {
+        this.playDrum('kick', 0.14);
+      }
+
+      // Mellow breathy flute-like phrase
+      if (bar % 2 === 1 && (step === 4 || step === 10)) {
+        this.playSynthVoice(p.mel + (step === 10 ? 2 : 0), {
+          wave: 'sine',
+          attack: 0.08,
+          dur: 0.72,
+          gain: 0.085,
+          sendDelay: 0.35,
+        });
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 08 · 101.4 SW · TERMINAL PULSE (80s Sci-Fi Modular Arp & CS-80 Swells)
+    // ------------------------------------------------------------------
+    if (station === 'cyber-terminal') {
+      const prog = [
+        { root: 36, arp: [48, 55, 58, 60, 63, 60, 58, 55], pad: [60, 63, 67, 70] }, // Cm7
+        { root: 32, arp: [44, 51, 55, 56, 60, 56, 55, 51], pad: [56, 60, 63, 67] }, // Abmaj7
+        { root: 41, arp: [53, 56, 60, 63, 65, 63, 60, 56], pad: [53, 60, 63, 67] }, // Fm9
+        { root: 43, arp: [55, 60, 62, 65, 67, 65, 62, 60], pad: [55, 62, 65, 67] }, // Gsus4
+      ];
+      const p = prog[bar % prog.length];
+
+      // Hypnotic 16th-note modular analog arpeggiator with moving filter cutoff
+      const arpNote = p.arp[step % p.arp.length];
+      const filterSweep = 600 + Math.sin((bar * 16 + step) * 0.18) * 420 + 500;
+      this.playSynthVoice(arpNote, {
+        wave: 'sawtooth',
+        attack: 0.006,
+        dur: 0.22,
+        gain: 0.095,
+        filterFreq: filterSweep,
+        filterPeak: filterSweep * 2.4,
+        sendDelay: 0.36,
+      });
+
+      // Massive warm CS-80 brassy pad swell on bar start
+      if (step === 0) {
+        p.pad.forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: 'sawtooth',
+            wave2: 'triangle',
+            detune: (i % 2 ? 1 : -1) * 10,
+            attack: 0.9,
+            dur: 2.9,
+            gain: 0.055,
+            filterFreq: 850,
+            filterPeak: 1650,
+            sendDelay: 0.45,
+          })
+        );
+        // Deep sub pulse
+        this.playSynthVoice(p.root, {
+          wave: 'sine',
+          attack: 0.04,
+          dur: 1.6,
+          gain: 0.22,
+        });
+      }
+
+      // Echoing CRT data sonar ping
+      if (step === 12 && bar % 2 === 1) {
+        this.playPluckVoice(p.pad[3] + 12, {
+          dur: 1.4,
+          gain: 0.07,
+          overtoneRatio: 3.0,
+          overtoneGain: 0.18,
+          sendDelay: 0.62,
+        });
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 09 · 104.2 FM · KYOTO GARDEN (Hirajoshi Plucked Koto & Temple Bowl)
+    // ------------------------------------------------------------------
+    if (station === 'zen-koto') {
+      // D Hirajoshi Japanese pentatonic scale: D, E, F, A, Bb
+      const hirajoshi = [50, 52, 53, 57, 58, 62, 64, 65, 69, 70, 74, 76, 77];
+
+      // Deep resonant bronze temple singing bowl every 2 bars
+      if (step === 0 && bar % 2 === 0) {
+        const bowlRoot = bar % 4 === 0 ? 50 : 57;
+        this.playPluckVoice(bowlRoot, {
+          dur: 5.8,
+          gain: 0.13,
+          overtoneRatio: 2.71,
+          overtoneGain: 0.22,
+          sendDelay: 0.45,
+        });
+      }
+
+      // Spacious organic koto plucked motifs
+      const activeSteps = [0, 3, 5, 8, 11, 14];
+      if (activeSteps.includes(step) && (step === 0 || Math.random() < 0.72)) {
+        const idx = (bar * 3 + step + Math.floor(Math.random() * 3)) % hirajoshi.length;
+        const note = hirajoshi[idx];
+        this.playPluckVoice(note, {
+          wave: 'triangle',
+          dur: 1.5,
+          gain: 0.125,
+          overtoneRatio: 3.01,
+          overtoneGain: 0.34,
+          sendDelay: 0.42,
+        });
+
+        // Graceful koto grace-note flourish occasionally
+        if (Math.random() < 0.28 && idx + 1 < hirajoshi.length) {
+          this.playPluckVoice(hirajoshi[idx + 1], {
+            wave: 'triangle',
+            dur: 1.1,
+            gain: 0.075,
+            overtoneRatio: 3.01,
+            overtoneGain: 0.28,
+            sendDelay: 0.45,
+            startOffset: 0.085,
+          });
+        }
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 10 · 107.9 SW · DEEP ORBIT (Cosmic Shimmer Pads & Pulsar Echoes)
+    // ------------------------------------------------------------------
+    if (station === 'deep-space') {
+      const chords = [
+        [51, 58, 62, 65, 70], // Ebmaj9
+        [48, 55, 58, 62, 67], // Cm9
+        [44, 51, 55, 58, 63], // Abmaj9
+        [46, 53, 58, 62, 65], // Bb6/9
+      ];
+      const chord = chords[bar % chords.length];
+
+      if (step === 0) {
+        chord.forEach((m, i) =>
+          this.playSynthVoice(m, {
+            wave: 'sine',
+            wave2: 'triangle',
+            detune: (i % 2 ? 1 : -1) * 7,
+            attack: 1.35,
+            dur: 4.6,
+            gain: i === 0 ? 0.13 : 0.07,
+            sendDelay: 0.55,
+          })
+        );
+      }
+
+      // Floating high crystalline pulsar bell echoes
+      if (step === 4 || step === 10 || step === 14) {
+        if (Math.random() < 0.76) {
+          const note = chord[(step + bar) % chord.length] + 12;
+          this.playPluckVoice(note, {
+            dur: 2.2,
+            gain: 0.085,
+            overtoneRatio: 2.0,
+            overtoneGain: 0.22,
+            sendDelay: 0.65,
+          });
+        }
+      }
     }
   }
 
-  private startMusicLoop(): void {
+  private startMusicLoop(resetCounters = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.ensureMusicGraph();
+    this.updateMusicTexture();
     this.updateAmbientGains();
 
     if (this.musicTimer !== null) return;
+    if (resetCounters) {
+      this.stepIndex = 0;
+      this.barIndex = 0;
+    }
 
-    const triggerChord = () => {
+    const stationInfo = getMusicStation(this.config.musicPreset);
+
+    const tick = () => {
       if (!this.ctx || !this.musicFilter || !this.config.musicEnabled) return;
       if (this.isTabHidden || this.config.isSleeping) return;
 
-      const now = this.ctx.currentTime;
-      const chord = CHORD_PROGRESSIONS[this.chordIndex % CHORD_PROGRESSIONS.length];
-      this.chordIndex++;
+      const currentStation = this.config.musicPreset;
+      this.runStationStep(currentStation, this.stepIndex, this.barIndex);
 
-      const chordDur = this.config.musicPreset === 'warm-drone' ? 8.2 : 6.4;
-
-      // Render warm detuned sine + triangle pad voicing
-      chord.forEach((midi, idx) => {
-        if (!this.ctx || !this.musicFilter) return;
-        const baseFreq = midiToFreq(midi);
-        const detune = (idx % 2 === 0 ? 1 : -1) * (3.5 + idx * 0.6);
-
-        const oscA = this.ctx.createOscillator();
-        const oscB = this.ctx.createOscillator();
-        const voiceGain = this.ctx.createGain();
-
-        oscA.type = 'sine';
-        oscA.frequency.setValueAtTime(baseFreq, now);
-        oscB.type = 'triangle';
-        oscB.frequency.setValueAtTime(baseFreq, now);
-        oscB.detune.setValueAtTime(detune, now);
-
-        const oscBGain = this.ctx.createGain();
-        oscBGain.gain.setValueAtTime(0.28, now);
-
-        const peak = 0.085 / Math.sqrt(chord.length);
-        voiceGain.gain.setValueAtTime(0.0001, now);
-        voiceGain.gain.linearRampToValueAtTime(peak, now + 1.8);
-        voiceGain.gain.setValueAtTime(peak * 0.9, now + chordDur - 2.0);
-        voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + chordDur + 0.8);
-
-        oscA.connect(voiceGain);
-        oscB.connect(oscBGain).connect(voiceGain);
-        voiceGain.connect(this.musicFilter);
-
-        oscA.start(now);
-        oscB.start(now);
-        oscA.stop(now + chordDur + 0.9);
-        oscB.stop(now + chordDur + 0.9);
-      });
-
-      // Sparse generative felt-piano / Rhodes droplet (in lofi-pad & tape-rain)
-      if (this.config.musicPreset !== 'warm-drone' && Math.random() < 0.72) {
-        const dropletCount = Math.random() < 0.45 ? 2 : 1;
-        for (let d = 0; d < dropletCount; d++) {
-          const delay = 1.1 + d * 1.9 + Math.random() * 1.2;
-          const noteMidi = PENTATONIC_HIGH[Math.floor(Math.random() * PENTATONIC_HIGH.length)];
-          const start = now + delay;
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(midiToFreq(noteMidi), start);
-          g.gain.setValueAtTime(0.0001, start);
-          g.gain.linearRampToValueAtTime(0.032, start + 0.03);
-          g.gain.exponentialRampToValueAtTime(0.0001, start + 2.4);
-          osc.connect(g).connect(this.musicFilter);
-          osc.start(start);
-          osc.stop(start + 2.5);
-        }
+      this.stepIndex++;
+      if (this.stepIndex >= stationInfo.stepsPerBar) {
+        this.stepIndex = 0;
+        this.barIndex++;
       }
     };
 
-    triggerChord();
-    this.musicTimer = window.setInterval(triggerChord, 5800);
+    tick();
+    this.musicTimer = window.setInterval(tick, stationInfo.stepMs);
 
-    // Subtle vinyl/tape dust crackle scheduler
+    // Subtle vinyl/tape dust crackle scheduler (gain controlled per station)
     this.crackleTimer = window.setInterval(() => {
       if (!this.ctx || !this.musicCrackleGain || !this.config.musicEnabled) return;
       if (this.isTabHidden || this.config.isSleeping) return;
-      if (Math.random() > 0.48) return;
+      if (Math.random() > 0.45) return;
 
-      const now = this.ctx.currentTime + Math.random() * 0.25;
+      const now = this.ctx.currentTime + Math.random() * 0.22;
       const osc = this.ctx.createOscillator();
       const hp = this.ctx.createBiquadFilter();
       const g = this.ctx.createGain();
@@ -756,12 +1792,12 @@ class FolioAudioEngine {
       hp.type = 'highpass';
       hp.frequency.setValueAtTime(2200, now);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.02 + Math.random() * 0.03, now + 0.001);
+      g.gain.linearRampToValueAtTime(0.024 + Math.random() * 0.032, now + 0.001);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.007);
       osc.connect(hp).connect(g).connect(this.musicCrackleGain);
       osc.start(now);
       osc.stop(now + 0.01);
-    }, 340);
+    }, 320);
   }
 
   private stopMusicLoop(): void {

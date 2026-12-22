@@ -3,7 +3,7 @@ import { Chassis } from './components/Chassis';
 import { EInkScreen, ThemeSubTab } from './components/EInkScreen';
 import { HardwareKeyAction } from './components/MiniKeyboard';
 import { STARTER_BOOKS } from './data/starterBooks';
-import { audioEngine } from './services/AudioEngine';
+import { audioEngine, MUSIC_STATIONS } from './services/AudioEngine';
 import { importEpubFile } from './services/EpubImporter';
 import {
   ALPHABET_FILTERS,
@@ -46,7 +46,7 @@ const MARGIN_LEVELS: FolioSettings['marginLevel'][] = ['tight', 'normal', 'wide'
 const CONTRAST_LEVELS: FolioSettings['contrast'][] = ['soft', 'normal', 'crisp'];
 const SPREAD_MODES: FolioSettings['spreadMode'][] = ['auto', 'single', 'dual'];
 const HUM_LEVELS: AudioLevel[] = ['off', 'low', 'med', 'high'];
-const MUSIC_PRESETS: MusicPreset[] = ['lofi-pad', 'tape-rain', 'warm-drone'];
+const MUSIC_PRESETS: MusicPreset[] = MUSIC_STATIONS.map((s) => s.id);
 const MUSIC_VOLUMES: Exclude<AudioLevel, 'off'>[] = ['low', 'med', 'high'];
 
 function cycleItem<T>(list: readonly T[], current: T, delta: number): T {
@@ -698,7 +698,7 @@ export const App: React.FC = () => {
       if (themeSubTab === 'chassis') return CHASSIS_THEMES.length - 1;
       return SCREEN_THEMES.length - 1;
     }
-    if (sysTab === 'audio') return 6;
+    if (sysTab === 'audio') return 6 + MUSIC_STATIONS.length; // 0..6 controls + 10 direct stations
     return 2; // hardware (tilt, ios gyro, replay owner's briefing)
   }, [sysTab, themeSubTab]);
 
@@ -773,10 +773,13 @@ export const App: React.FC = () => {
             screenHumLevel: cycleItem(HUM_LEVELS, settings.screenHumLevel, delta),
           });
         } else if (sysCursor === 2) {
+          audioEngine.unlock(false);
           handleUpdateSettings({ musicEnabled: !settings.musicEnabled });
         } else if (sysCursor === 3) {
+          audioEngine.unlock(false);
           handleUpdateSettings({
             musicPreset: cycleItem(MUSIC_PRESETS, settings.musicPreset, delta),
+            musicEnabled: true,
           });
         } else if (sysCursor === 4) {
           handleUpdateSettings({
@@ -788,6 +791,15 @@ export const App: React.FC = () => {
           audioEngine.unlock(false);
           audioEngine.playStartup();
           triggerMonitorBoot();
+        } else {
+          const station = MUSIC_STATIONS[sysCursor - 7];
+          if (station) {
+            audioEngine.unlock(false);
+            handleUpdateSettings({
+              musicPreset: station.id,
+              musicEnabled: true,
+            });
+          }
         }
       } else if (sysTab === 'hardware') {
         if (sysCursor === 0) {
@@ -1479,7 +1491,12 @@ export const App: React.FC = () => {
         if (themeSubTab === 'screen') return 'SET SCREEN';
         return 'APPLY THEME';
       }
-      if (sysTab === 'audio' && sysCursor === 6) return 'PLAY BOOT SOUND';
+      if (sysTab === 'audio') {
+        if (sysCursor === 2) return settings.musicEnabled ? 'STOP RADIO' : 'START RADIO';
+        if (sysCursor === 3) return 'NEXT STATION ▶';
+        if (sysCursor === 6) return 'PLAY BOOT SOUND';
+        if (sysCursor >= 7) return 'TUNE STATION';
+      }
       if (sysTab === 'hardware' && sysCursor === 1) return 'GRANT GYRO ACCESS';
       if (sysTab === 'hardware' && sysCursor === 2) return 'OPEN BRIEFING';
       return 'TOGGLE / NEXT';
@@ -1496,6 +1513,7 @@ export const App: React.FC = () => {
     sysTab,
     themeSubTab,
     sysCursor,
+    settings.musicEnabled,
   ]);
 
   const handleMarkOrContextualAction = useCallback(() => {

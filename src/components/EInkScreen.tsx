@@ -8,6 +8,7 @@ import {
   SCREEN_THEMES,
   THEME_PRESETS,
 } from '../services/ThemeEngine';
+import { getMusicStation, MUSIC_STATIONS } from '../services/AudioEngine';
 import { formatAuthorName } from '../services/GutenbergService';
 import { formatBytes } from '../services/StorageService';
 import {
@@ -299,6 +300,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
   const totalDeviceBytes = deviceBooks.reduce((acc, b) => acc + (b.byteSize || 0), 0);
   const activeReadingFont = getReadingFont(settings.readingFont);
+  const activeStation = getMusicStation(settings.musicPreset);
 
   return (
     <div
@@ -624,9 +626,13 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                   />
                 </div>
                 <div className="flex items-center justify-between opacity-75">
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center gap-2 min-w-0">
                     <span>{formattedPct}</span>
-                    {settings.musicEnabled && <span>♪ AMBIENT</span>}
+                    {settings.musicEnabled && (
+                      <span className="truncate">
+                        ♪ {activeStation.freq} {activeStation.shortName}
+                      </span>
+                    )}
                   </span>
                   <span>
                     {isDualSpread && rightPage
@@ -1176,7 +1182,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                   </>
                 )}
 
-                {/* SYS > AUDIO (7 rows) */}
+                {/* SYS > AUDIO (7 controls + 10 procedural radio stations) */}
                 {sysTab === 'audio' && (
                   <>
                     <RetroRow
@@ -1193,26 +1199,20 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     />
                     <RetroRow
                       selected={sysCursor === 2}
-                      label="AMBIENT READING MUSIC"
-                      sublabel="Real-time Web Audio lo-fi chords + texture"
-                      rightText={settings.musicEnabled ? 'PLAYING' : 'OFF'}
+                      label="READING RADIO"
+                      sublabel="10 procedural synth stations · works on silent"
+                      rightText={settings.musicEnabled ? 'ON AIR' : 'OFF'}
                     />
                     <RetroRow
                       selected={sysCursor === 3}
-                      label="MUSIC TEXTURE"
-                      sublabel="Pad voicing & tape/rain ambience"
-                      rightText={`◀ ${
-                        settings.musicPreset === 'lofi-pad'
-                          ? 'LO-FI'
-                          : settings.musicPreset === 'tape-rain'
-                            ? 'RAIN'
-                            : 'DRONE'
-                      } ▶`}
+                      label={`TUNER DIAL (${activeStation.index}/${MUSIC_STATIONS.length})`}
+                      sublabel={`${activeStation.freq} · ${activeStation.tagline}`}
+                      rightText={`◀ ${activeStation.shortName} ▶`}
                     />
                     <RetroRow
                       selected={sysCursor === 4}
-                      label="MUSIC LEVEL"
-                      sublabel="Ambient soundtrack output gain"
+                      label="RADIO VOLUME"
+                      sublabel="Reading radio output gain"
                       rightText={`◀ ${settings.musicVolume.toUpperCase()} ▶`}
                     />
                     <RetroRow
@@ -1227,6 +1227,34 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                       sublabel="CRT flash-on + degauss thrum + hum + chime"
                       rightText="OK PLAY"
                     />
+
+                    <div className="mt-1 pt-1 border-t border-[var(--screen-ink)] flex items-center justify-between text-[8.5px] font-bold tracking-[0.14em] opacity-85">
+                      <span>RADIO STATIONS (10 CHANNELS)</span>
+                      <span>OK TO TUNE</span>
+                    </div>
+
+                    {MUSIC_STATIONS.map((st, idx) => {
+                      const rowIdx = idx + 7;
+                      const isTuned = settings.musicPreset === st.id && settings.musicEnabled;
+                      const isSelectedStation = settings.musicPreset === st.id;
+                      return (
+                        <RetroRow
+                          key={st.id}
+                          selected={sysCursor === rowIdx}
+                          label={`${st.index} · ${st.name}`}
+                          sublabel={`${st.freq} · ${st.tagline}`}
+                          rightText={
+                            isTuned
+                              ? '♪ ON AIR'
+                              : sysCursor === rowIdx
+                                ? 'OK TUNE'
+                                : isSelectedStation
+                                  ? 'TUNED'
+                                  : st.freq
+                          }
+                        />
+                      );
+                    })}
                   </>
                 )}
 

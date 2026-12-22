@@ -106,7 +106,17 @@ export type ReadingFontId =
   | 'bitter';
 
 export type AudioLevel = 'off' | 'low' | 'med' | 'high';
-export type MusicPreset = 'lofi-pad' | 'tape-rain' | 'warm-drone';
+export type MusicPreset =
+  | 'lofi-study'
+  | 'chiptune-8bit'
+  | 'rain-vinyl'
+  | 'warm-drone'
+  | 'synthwave-84'
+  | 'music-box'
+  | 'bossa-cafe'
+  | 'cyber-terminal'
+  | 'zen-koto'
+  | 'deep-space';
 
 export interface FolioSettings {
   chassisTheme: ChassisThemeId;
