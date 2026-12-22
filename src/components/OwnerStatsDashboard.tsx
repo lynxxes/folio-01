@@ -401,7 +401,7 @@ export const OwnerStatsDashboard: React.FC<OwnerStatsDashboardProps> = ({ onExit
             />
             <div>
               <h1 className="m-0 font-mono text-[15px] sm:text-[18px] font-bold tracking-[0.16em] text-[#f4ede0]">
-                FOLIO-01 // OWNER TELEMETRY CONSOLE
+                FOLIO-01 E-READING DEVICE // OWNER STATS
               </h1>
               <p className="m-0 font-mono text-[10px] tracking-[0.14em] text-[#968f80] mt-0.5">
                 LIVE READER ACTIVITY · HARDWARE ODOMETER · RADIO &amp; THEME CHARTS
@@ -634,7 +634,7 @@ export const OwnerStatsDashboard: React.FC<OwnerStatsDashboardProps> = ({ onExit
                 </div>
                 <div className="font-mono text-[10px] text-[#94a2ae] leading-snug">
                   {s?.totalBookmarksDropped ?? 0} ribbon marks dropped · {s?.totalSearches ?? 0}{' '}
-                  archive searches · {s?.totalCrtBootFlashes ?? 0} CRT monitor ignitions.
+                  catalog searches · {s?.totalCrtBootFlashes ?? 0} CRT monitor ignitions.
                 </div>
               </div>
 
@@ -872,7 +872,7 @@ export const OwnerStatsDashboard: React.FC<OwnerStatsDashboardProps> = ({ onExit
               />
               <BarList
                 title="MOST DOWNLOADED"
-                subtitle="OFFLINE ARCHIVE"
+                subtitle="OFFLINE LIBRARY"
                 items={topEntries(s?.bookDownloads || {}, undefined, 8)}
                 accent="#72d988"
               />

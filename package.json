@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "FOLIO-01 — Tactile retro physical e-reader PWA with Project Gutenberg streaming/downloads and EPUB support.",
+  "description": "FOLIO-01 E-Reading Device — Tactile retro physical e-reader PWA with free classic books and local EPUB support.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

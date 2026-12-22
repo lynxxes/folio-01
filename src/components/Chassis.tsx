@@ -159,6 +159,10 @@ export const Chassis: React.FC<ChassisProps> = ({
           id="hw-paddle-prev"
           type="button"
           className="hw-paddle"
+          onPointerDown={() => {
+            audioEngine.unlock(false);
+            audioEngine.playPaddleDown();
+          }}
           onClick={() => {
             audioEngine.unlock(false);
             audioEngine.playPaddle('prev');
@@ -175,6 +179,10 @@ export const Chassis: React.FC<ChassisProps> = ({
           id="hw-paddle-next"
           type="button"
           className="hw-paddle"
+          onPointerDown={() => {
+            audioEngine.unlock(false);
+            audioEngine.playPaddleDown();
+          }}
           onClick={() => {
             audioEngine.unlock(false);
             audioEngine.playPaddle('next');
@@ -191,6 +199,10 @@ export const Chassis: React.FC<ChassisProps> = ({
           id="hw-btn-mark"
           type="button"
           className={`hw-mark-btn ${isBookmarked || menuActive ? 'is-marked' : ''}`}
+          onPointerDown={() => {
+            audioEngine.unlock(false);
+            audioEngine.playMarkDown();
+          }}
           onClick={onToggleMark}
           aria-pressed={isBookmarked}
         >
@@ -205,7 +217,7 @@ export const Chassis: React.FC<ChassisProps> = ({
       <main
         ref={deviceRef}
         className={`folio-device ${isLandscapeFolio ? 'is-landscape-folio' : ''}`}
-        aria-label="FOLIO-01 Hardware E-Reader"
+        aria-label="FOLIO-01 E-Reading Device"
       >
         {/* Multi-scale physical polymer grit, brushed metal, PCB silhouette, and optional gyro sheen */}
         {chassisTheme === 'atomic-translucent' && <TranslucentPcbOverlay />}
@@ -229,7 +241,7 @@ export const Chassis: React.FC<ChassisProps> = ({
               className="text-[8px] sm:text-[9px] font-medium tracking-[0.14em] hw-engraved truncate"
               style={{ color: 'var(--chassis-ink-muted)' }}
             >
-              GUTENBERG // ARCHIVE
+              E-READING DEVICE
             </span>
           </div>
 
@@ -257,7 +269,7 @@ export const Chassis: React.FC<ChassisProps> = ({
                   screenMode === 'lib' && !isSleeping ? 'is-active' : ''
                 } ${pressingBtn === 'lib' ? 'is-pressing' : ''}`}
                 aria-pressed={screenMode === 'lib' && !isSleeping}
-                title="Library & Project Gutenberg Archive"
+                title="Library & Free Books"
               >
                 <span className="hw-push-led" aria-hidden="true" />
                 <span className="hw-push-label">LIB</span>
@@ -297,6 +309,10 @@ export const Chassis: React.FC<ChassisProps> = ({
             <button
               id="hw-btn-pwr"
               type="button"
+              onPointerDown={() => {
+                audioEngine.unlock(false);
+                audioEngine.playPowerDown();
+              }}
               onClick={onTogglePower}
               title={isSleeping ? 'Power On FOLIO-01' : 'Sleep / Wake FOLIO-01'}
               className="flex flex-col items-center gap-1 p-0.5 bg-transparent border-0 cursor-pointer focus:outline-none"
@@ -416,7 +432,7 @@ export const Chassis: React.FC<ChassisProps> = ({
             className="text-[7px] sm:text-[8px] font-semibold tracking-[0.14em] hw-engraved mb-1"
             style={{ color: 'var(--chassis-ink-muted)' }}
           >
-            FOLIO-01 · HANDHELD E-READER // ARCHIVE SYSTEM
+            FOLIO-01 · E-READING DEVICE
           </div>
           <div className="speaker-grille-3row">
             {[0, 1, 2].map((row) => (

@@ -381,13 +381,153 @@ class FolioAudioEngine {
     return this.ctx;
   }
 
+  private iosHapticLabel: HTMLLabelElement | null = null;
+  private lastHapticTime = 0;
+  private lastRollerHapticTime = 0;
+
+  private ensureIosHapticSwitch(): HTMLLabelElement | null {
+    if (typeof document === 'undefined' || !document.body) return null;
+    if (this.iosHapticLabel && document.body.contains(this.iosHapticLabel)) {
+      return this.iosHapticLabel;
+    }
+    try {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('aria-hidden', 'true');
+      wrap.style.cssText =
+        'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.001;pointer-events:none;overflow:hidden;z-index:-1;';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = 'folio-ios-taptic-switch';
+      input.setAttribute('switch', '');
+      input.tabIndex = -1;
+      input.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('label');
+      label.htmlFor = input.id;
+      label.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(input);
+      wrap.appendChild(label);
+      document.body.appendChild(wrap);
+      this.iosHapticLabel = label;
+      return label;
+    } catch {
+      return null;
+    }
+  }
+
+  public triggerHaptic(
+    kind:
+      | 'rollerTick'
+      | 'rollerWhir'
+      | 'paddleDown'
+      | 'paddlePrev'
+      | 'paddleNext'
+      | 'pushDown'
+      | 'pushLatchIn'
+      | 'pushLatchOut'
+      | 'markDown'
+      | 'markOn'
+      | 'markOff'
+      | 'okDown'
+      | 'okConfirm'
+      | 'dpad'
+      | 'keyChar'
+      | 'keySpace'
+      | 'keyAction'
+      | 'modeClick'
+      | 'radioTune'
+      | 'powerDown'
+      | 'powerOn'
+      | 'powerOff'
+      | 'downloadComplete'
+      | 'einkRefresh'
+  ): void {
+    if (!this.config.hapticsEnabled) return;
+    if (typeof window === 'undefined') return;
+
+    const now = performance.now();
+
+    // Prevent soft refresh pulses from colliding with the button/roller haptic that just triggered them
+    if (kind === 'einkRefresh' && now - this.lastHapticTime < 70) {
+      return;
+    }
+
+    // Smooth rate-limiting on rapid roller scrubbing so ticks feel like crisp machined ridges
+    if (kind === 'rollerWhir' || kind === 'rollerTick') {
+      const minGap = kind === 'rollerWhir' ? 38 : 24;
+      if (now - this.lastRollerHapticTime < minGap) return;
+      this.lastRollerHapticTime = now;
+    }
+
+    // Avoid overlapping double-fires on the exact same frame
+    if (now - this.lastHapticTime < 18 && kind !== 'pushLatchIn' && kind !== 'pushLatchOut') {
+      return;
+    }
+    this.lastHapticTime = now;
+
+    // 1. Android / Chromium: rich custom per-switch millisecond vibration signatures
+    const patterns: Record<typeof kind, number | number[]> = {
+      rollerTick: 6,
+      rollerWhir: 4,
+      paddleDown: 7,
+      paddlePrev: [13, 12, 6],
+      paddleNext: [15, 10, 7],
+      pushDown: 10,
+      pushLatchIn: [16, 16, 10],
+      pushLatchOut: [11, 10, 6],
+      markDown: 8,
+      markOn: [10, 16, 22],
+      markOff: [12, 10],
+      okDown: 11,
+      okConfirm: [18, 12, 10],
+      dpad: 9,
+      keyChar: 5,
+      keySpace: 10,
+      keyAction: 12,
+      modeClick: 9,
+      radioTune: [7, 14, 7],
+      powerDown: 12,
+      powerOn: [20, 34, 14, 24, 36],
+      powerOff: [26, 16, 10],
+      downloadComplete: [14, 38, 22],
+      einkRefresh: 4,
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(patterns[kind]);
+        return;
+      } catch {
+        // fall through to iOS Taptic Engine switch
+      }
+    }
+
+    // 2. iPhone / iPad Safari & Home Screen PWA (iOS 17.4+): native Taptic Engine via <input type="checkbox" switch>
+    const label = this.ensureIosHapticSwitch();
+    if (label) {
+      try {
+        label.click();
+      } catch {
+        // ignore if unsupported
+      }
+    }
+  }
+
   public vibrate(pattern: number | number[]): void {
     if (!this.config.hapticsEnabled) return;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(pattern);
+        return;
       } catch {
         // unsupported
+      }
+    }
+    const label = this.ensureIosHapticSwitch();
+    if (label) {
+      try {
+        label.click();
+      } catch {
+        // ignore
       }
     }
   }
@@ -396,6 +536,7 @@ class FolioAudioEngine {
   // 1. DEVICE STARTUP SEQUENCE (OLD MONITOR FLASH-ON + DEGAUSS + HUM SWELL)
   // =========================================================================
   public playStartup(): void {
+    this.triggerHaptic('powerOn');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -553,11 +694,10 @@ class FolioAudioEngine {
         !this.isTabHidden && !this.config.isSleeping ? levelGain * themeMult.base : 0.00001;
       this.humMasterGain.gain.setTargetAtTime(Math.max(0.00001, target), now + 0.14, 0.32);
     }
-
-    this.vibrate([16, 28, 10]);
   }
 
   public playPowerOff(): void {
+    this.triggerHaptic('powerOff');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -588,8 +728,6 @@ class FolioAudioEngine {
       n.start(now);
       n.stop(now + 0.05);
     }
-
-    this.playModeClick();
   }
 
   // =========================================================================
@@ -920,6 +1058,7 @@ class FolioAudioEngine {
 
   /** Authentic vintage FM/shortwave radio dial tuning static & carrier sweep */
   public playRadioTune(): void {
+    this.triggerHaptic('radioTune');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1813,11 +1952,12 @@ class FolioAudioEngine {
   }
 
   // =========================================================================
-  // 4. TACTILE HARDWARE FOLEY
+  // 4. TACTILE HARDWARE FOLEY & PER-SWITCH HAPTIC SIGNATURES
   // =========================================================================
 
   /** Weighted mechanical detent tick on the horizontal knurled roller */
   public playRollerTick(velocity = 1): void {
+    this.triggerHaptic('rollerTick');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1851,12 +1991,11 @@ class FolioAudioEngine {
       n.start(now);
       n.stop(now + 0.016);
     }
-
-    this.vibrate(6);
   }
 
   /** Fast-scrub mechanical whirring when flicking rapidly */
   public playRollerWhir(speed: number): void {
+    this.triggerHaptic('rollerWhir');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1880,8 +2019,14 @@ class FolioAudioEngine {
     osc.stop(now + 0.038);
   }
 
+  /** Subtle pre-travel compression feel on PREV / NEXT paddle pointerdown */
+  public playPaddleDown(): void {
+    this.triggerHaptic('paddleDown');
+  }
+
   /** Damped mechanical switch clack on PREV / NEXT paddles */
   public playPaddle(direction: 'prev' | 'next'): void {
+    this.triggerHaptic(direction === 'next' ? 'paddleNext' : 'paddlePrev');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1928,12 +2073,99 @@ class FolioAudioEngine {
     ret.connect(retGain).connect(ctx.destination);
     ret.start(now + 0.028);
     ret.stop(now + 0.056);
+  }
 
-    this.vibrate(10);
+  /** Tactile directional step click for 4-way D-Pad arrows */
+  public playDpadStep(): void {
+    this.triggerHaptic('dpad');
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(115, now + 0.022);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.03);
+
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2150, now);
+      bp.Q.setValueAtTime(3.0, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.095, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.013);
+      n.connect(bp).connect(ng).connect(ctx.destination);
+      n.start(now);
+      n.stop(now + 0.018);
+    }
+  }
+
+  /** Pre-travel press feel for the giant burnt-orange primary OK button */
+  public playOkDown(): void {
+    this.triggerHaptic('okDown');
+  }
+
+  /** Deep, reassuring mechanical thump + crisp contact snap for the burnt-orange OK / CONFIRM button */
+  public playPrimaryOk(): void {
+    this.triggerHaptic('okConfirm');
+    if (!this.config.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const thud = ctx.createOscillator();
+    const thudG = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(260, now);
+    thud.frequency.exponentialRampToValueAtTime(76, now + 0.042);
+    thudG.gain.setValueAtTime(0.22, now);
+    thudG.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+    thud.connect(thudG).connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.054);
+
+    const click = ctx.createOscillator();
+    const clickG = ctx.createGain();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(1120, now);
+    click.frequency.exponentialRampToValueAtTime(360, now + 0.02);
+    clickG.gain.setValueAtTime(0.14, now);
+    clickG.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+    click.connect(clickG).connect(ctx.destination);
+    click.start(now);
+    click.stop(now + 0.03);
+
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2300, now);
+      bp.Q.setValueAtTime(3.0, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.14, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.016);
+      n.connect(bp).connect(ng).connect(ctx.destination);
+      n.start(now);
+      n.stop(now + 0.022);
+    }
   }
 
   /** Soft rubber-dome chicklet key tap */
   public playKeyTap(variant: 'char' | 'space' | 'action' = 'char'): void {
+    this.triggerHaptic(
+      variant === 'space' ? 'keySpace' : variant === 'action' ? 'keyAction' : 'keyChar'
+    );
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1968,12 +2200,16 @@ class FolioAudioEngine {
       n.start(now);
       n.stop(now + 0.02);
     }
+  }
 
-    this.vibrate(5);
+  /** Pre-travel press feel on backlit amber MARK button pointerdown */
+  public playMarkDown(): void {
+    this.triggerHaptic('markDown');
   }
 
   /** Crisp metallic latch snick on the backlit amber MARK button */
   public playMarkSnick(bookmarked: boolean): void {
+    this.triggerHaptic(bookmarked ? 'markOn' : 'markOff');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2015,12 +2251,11 @@ class FolioAudioEngine {
       n.start(now);
       n.stop(now + 0.018);
     }
-
-    this.vibrate(bookmarked ? [8, 18, 12] : 8);
   }
 
-  /** Solid recessed hardware toggle click for LIB / SYS buttons */
+  /** Solid recessed hardware toggle click for odometer / mode buttons */
   public playModeClick(): void {
+    this.triggerHaptic('modeClick');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2036,12 +2271,16 @@ class FolioAudioEngine {
     osc.connect(g).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.036);
+  }
 
-    this.vibrate(8);
+  /** Pre-travel feel on PWR button pointerdown */
+  public playPowerDown(): void {
+    this.triggerHaptic('powerDown');
   }
 
   /** Tactile plunger travel thock on pointerdown for the separate LIB (brown) and SYS (gray) push switches */
   public playPushButtonDown(variant: 'lib' | 'sys'): void {
+    this.triggerHaptic('pushDown');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2077,12 +2316,11 @@ class FolioAudioEngine {
       n.start(now);
       n.stop(now + 0.02);
     }
-
-    this.vibrate(7);
   }
 
   /** Realistic latching pushbutton click-snick when LIB or SYS locks IN or pops OUT */
   public playPushButtonLatch(variant: 'lib' | 'sys', engaged: boolean): void {
+    this.triggerHaptic(engaged ? 'pushLatchIn' : 'pushLatchOut');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2136,12 +2374,11 @@ class FolioAudioEngine {
     catchOsc.connect(catchG).connect(ctx.destination);
     catchOsc.start(now + catchDelay);
     catchOsc.stop(now + catchDelay + 0.032);
-
-    this.vibrate(engaged ? [10, 14, 7] : 9);
   }
 
   /** Subtle electrostatic flutter during e-ink screen refresh */
   public playEInkRefresh(): void {
+    this.triggerHaptic('einkRefresh');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
@@ -2162,8 +2399,9 @@ class FolioAudioEngine {
     n.stop(now + 0.09);
   }
 
-  /** Warm 2-note mechanical confirmation chime when a Gutenberg book or EPUB finishes saving */
+  /** Warm 2-note mechanical confirmation chime when a book or EPUB finishes saving */
   public playDownloadComplete(): void {
+    this.triggerHaptic('downloadComplete');
     if (!this.config.soundEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -2184,7 +2422,6 @@ class FolioAudioEngine {
       osc.start(n.start);
       osc.stop(n.start + n.dur + 0.04);
     }
-    this.vibrate([10, 22, 14]);
   }
 }
 

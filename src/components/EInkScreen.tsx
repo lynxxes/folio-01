@@ -492,7 +492,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                   className="text-[16px] sm:text-[19px] font-bold leading-tight"
                   style={{ fontFamily: 'var(--font-serif)' }}
                 >
-                  Archive, Themes &amp; Sound
+                  Library, Themes &amp; Sound
                 </div>
 
                 <div className="flex flex-col gap-1.5 text-[9px] sm:text-[10px]">
@@ -648,7 +648,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
           {mode === 'lib' && (
             <div className="flex-1 min-h-0 flex flex-col font-mono">
               <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-[var(--screen-ink)] bg-[var(--screen-bg-2)]">
-                <span className="text-[10px] font-bold tracking-[0.16em]">LIB // ARCHIVE</span>
+                <span className="text-[10px] font-bold tracking-[0.16em]">LIB // LIBRARY</span>
                 <span className="text-[8.5px] tracking-[0.12em] opacity-80">
                   [BACK] OR [LIB] TO RESUME
                 </span>
@@ -808,7 +808,7 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
 
                         {catalogLoading && catalogResults.length === 0 && (
                           <div className="py-5 text-center text-[10px] tracking-[0.16em] opacity-80">
-                            LOADING PROJECT GUTENBERG ARCHIVE...
+                            LOADING BOOK CATALOG...
                           </div>
                         )}
                         {catalogError && !catalogLoading && (
@@ -1217,8 +1217,8 @@ export const EInkScreen: React.FC<EInkScreenProps> = ({
                     />
                     <RetroRow
                       selected={sysCursor === 5}
-                      label="MICRO-HAPTICS"
-                      sublabel="Tactile vibration feedback"
+                      label="TACTILE HAPTICS"
+                      sublabel="Per-switch vibrations (iPhone Taptic + Android)"
                       rightText={settings.hapticsEnabled ? 'ON' : 'OFF'}
                     />
                     <RetroRow

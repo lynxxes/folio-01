@@ -12,9 +12,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png', 'favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'],
       manifest: {
-        name: 'FOLIO-01 — Tactile E-Reader',
+        name: 'FOLIO-01 E-Reading Device',
         short_name: 'FOLIO-01',
-        description: 'Tactile retro physical e-reader PWA with Project Gutenberg streaming/downloads and local EPUB support.',
+        description: 'FOLIO-01 E-Reading Device — Tactile retro physical e-reader with free classic books and local EPUB support.',
         theme_color: '#E6E1D5',
         background_color: '#E6E1D5',
         display: 'standalone',

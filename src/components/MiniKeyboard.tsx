@@ -72,7 +72,7 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
   const startHoldDirection = (dir: 'up' | 'down' | 'left' | 'right') => {
     stopHold();
     audioEngine.unlock(false);
-    audioEngine.playKeyTap('action');
+    audioEngine.playDpadStep();
     onKeyRef.current({ type: 'arrow', dir });
 
     holdTimeoutRef.current = window.setTimeout(() => {
@@ -93,13 +93,27 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
 
   const emitAction = (action: HardwareKeyAction, sound: 'space' | 'action' = 'action') => {
     audioEngine.unlock(false);
-    audioEngine.playKeyTap(sound);
+    if (action.type === 'arrow') {
+      audioEngine.playDpadStep();
+    } else {
+      audioEngine.playKeyTap(sound);
+    }
     onKey(action);
+  };
+
+  const emitPrimaryOk = () => {
+    audioEngine.unlock(false);
+    audioEngine.playPrimaryOk();
+    onKey({ type: 'enter' });
   };
 
   const setTyping = (next: boolean) => {
     audioEngine.unlock(false);
-    audioEngine.playModeClick();
+    if (!next) {
+      audioEngine.playPrimaryOk();
+    } else {
+      audioEngine.playModeClick();
+    }
     setTypingInMenu(next);
     onTypingModeChange?.(next);
   };
@@ -195,7 +209,11 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
             id="hw-btn-a"
             type="button"
             className="kbd-pill kbd-pill-ok menu-ok-hero"
-            onClick={() => emitAction({ type: 'enter' })}
+            onPointerDown={() => {
+              audioEngine.unlock(false);
+              audioEngine.playOkDown();
+            }}
+            onClick={emitPrimaryOk}
           >
             {primaryActionLabel}
           </button>
@@ -327,7 +345,11 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
           id="hw-btn-a"
           type="button"
           className="kbd-pill kbd-pill-ok"
-          onClick={() => emitAction({ type: 'enter' })}
+          onPointerDown={() => {
+            audioEngine.unlock(false);
+            audioEngine.playOkDown();
+          }}
+          onClick={emitPrimaryOk}
           aria-label="OK Select"
         >
           OK
@@ -344,6 +366,10 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
             id="hw-btn-back-to-nav"
             type="button"
             className="kbd-pill kbd-pill-ok"
+            onPointerDown={() => {
+              audioEngine.unlock(false);
+              audioEngine.playOkDown();
+            }}
             onClick={() => setTyping(false)}
           >
             DONE
